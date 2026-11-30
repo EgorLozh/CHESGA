@@ -1,0 +1,137 @@
+.board-frame {
+  --frame-pad: clamp(14px, 3vw, 28px);
+  position: relative;
+  padding: var(--frame-pad);
+  background:
+    linear-gradient(145deg, rgba(80, 40, 130, 0.55), rgba(30, 12, 50, 0.75));
+  border: 4px solid var(--gold-dim);
+  box-shadow:
+    0 0 0 3px #2a1048,
+    0 12px 40px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 2px rgba(240, 193, 74, 0.25);
+  border-image-source: url('/assets/borders.png');
+  border-image-slice: 28 fill;
+  border-image-width: 22px;
+  border-image-repeat: stretch;
+  max-width: min(92vw, 560px);
+  width: 100%;
+  margin: 0 auto;
+}
+
+.board-inner {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+}
+
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  width: 100%;
+  height: 100%;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.board-square {
+  position: relative;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  min-width: 0;
+  min-height: 0;
+}
+
+.board-square:disabled {
+  cursor: default;
+}
+
+.board-square.is-selected {
+  background: var(--highlight);
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.board-square.is-target .move-dot {
+  width: 28%;
+  height: 28%;
+  border-radius: 50%;
+  background: var(--move-dot);
+  box-shadow: 0 0 8px rgba(240, 193, 74, 0.5);
+}
+
+.board-square.is-capture {
+  box-shadow: inset 0 0 0 3px var(--capture-ring);
+}
+
+.board-piece {
+  width: 86%;
+  height: 86%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, 0.35));
+}
+
+.promo-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(18, 8, 32, 0.82);
+  z-index: 5;
+}
+
+.promo-title {
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--gold);
+  margin: 0;
+  letter-spacing: 1px;
+}
+
+.promo-choices {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.promo-btn {
+  width: 56px;
+  height: 56px;
+  padding: 4px;
+  background: var(--bg-mid);
+  border: 2px solid var(--gold);
+  border-radius: 4px;
+}
+
+.promo-btn:hover {
+  background: var(--purple);
+  border-color: var(--gold-bright);
+}
+
+.promo-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 480px) {
+  .board-frame {
+    border-image-width: 14px;
+    padding: 10px;
+  }
+
+  .promo-btn {
+    width: 48px;
+    height: 48px;
+  }
+}

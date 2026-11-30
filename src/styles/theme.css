@@ -1,0 +1,56 @@
+:root {
+  --bg-deep: #1a0f2e;
+  --bg-mid: #2a1848;
+  --bg-glow: #4a2a7a;
+  --gold: #f0c14a;
+  --gold-bright: #ffe08a;
+  --gold-dim: #c4922e;
+  --purple: #6b3fa0;
+  --purple-bright: #a86bff;
+  --ink: #f5eefc;
+  --ink-muted: #c4b4d8;
+  --danger: #e85d75;
+  --ok: #6dcf9a;
+  --board-light: rgba(255, 220, 180, 0.22);
+  --board-dark: rgba(120, 50, 40, 0.18);
+  --highlight: rgba(240, 193, 74, 0.45);
+  --move-dot: rgba(240, 193, 74, 0.85);
+  --capture-ring: rgba(232, 93, 117, 0.7);
+  --font-display: 'Press Start 2P', monospace;
+  --font-body: 'VT323', monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-body);
+  font-size: 22px;
+  color: var(--ink);
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 0%, var(--bg-glow) 0%, transparent 55%),
+    radial-gradient(ellipse 50% 40% at 80% 100%, #3a1a5c 0%, transparent 50%),
+    linear-gradient(165deg, var(--bg-deep) 0%, var(--bg-mid) 45%, #120a22 100%);
+  background-attachment: fixed;
+  image-rendering: pixelated;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+img {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
