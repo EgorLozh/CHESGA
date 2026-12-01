@@ -1,21 +1,9 @@
 .board-frame {
-  --frame-pad: clamp(14px, 3vw, 28px);
   position: relative;
-  padding: var(--frame-pad);
-  background:
-    linear-gradient(145deg, rgba(80, 40, 130, 0.55), rgba(30, 12, 50, 0.75));
-  border: 4px solid var(--gold-dim);
-  box-shadow:
-    0 0 0 3px #2a1048,
-    0 12px 40px rgba(0, 0, 0, 0.45),
-    inset 0 0 0 2px rgba(240, 193, 74, 0.25);
-  border-image-source: url('/assets/borders.png');
-  border-image-slice: 28 fill;
-  border-image-width: 22px;
-  border-image-repeat: stretch;
   max-width: min(92vw, 560px);
   width: 100%;
   margin: 0 auto;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
 }
 
 .board-inner {
@@ -67,6 +55,69 @@
 
 .board-square.is-capture {
   box-shadow: inset 0 0 0 3px var(--capture-ring);
+}
+
+.board-square.is-ability-target {
+  box-shadow: inset 0 0 0 3px var(--purple-bright);
+}
+
+.board-square.has-overlay {
+  z-index: 1;
+}
+
+.overlay-mark {
+  position: absolute;
+  inset: 12%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.overlay-barrier {
+  background:
+    repeating-linear-gradient(
+      45deg,
+      rgba(40, 20, 10, 0.55) 0 6px,
+      rgba(180, 90, 40, 0.45) 6px 12px
+    );
+  border: 2px solid rgba(90, 40, 10, 0.8);
+}
+
+.overlay-ice {
+  background: rgba(120, 210, 255, 0.35);
+  box-shadow: inset 0 0 8px rgba(180, 230, 255, 0.7);
+  border-radius: 4px;
+}
+
+.overlay-shield {
+  inset: auto 6% 6% auto;
+  width: 28%;
+  height: 28%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #ffe08a, var(--gold) 55%, #8a5a10);
+  border: 2px solid #5a3a10;
+  z-index: 3;
+}
+
+.overlay-armor {
+  border: 3px solid #7ec8ff;
+  box-shadow: inset 0 0 10px rgba(120, 190, 255, 0.85);
+  border-radius: 6px;
+}
+
+.overlay-trap {
+  background:
+    linear-gradient(rgba(232, 93, 117, 0.9), rgba(232, 93, 117, 0.9)) center / 70% 3px no-repeat,
+    linear-gradient(rgba(232, 93, 117, 0.9), rgba(232, 93, 117, 0.9)) center / 3px 70% no-repeat;
+}
+
+.overlay-clone {
+  inset: auto auto 8% 8%;
+  width: 22%;
+  height: 22%;
+  border-radius: 3px;
+  background: var(--purple-bright);
+  box-shadow: 0 0 6px var(--purple-bright);
+  z-index: 3;
 }
 
 .board-piece {
@@ -125,11 +176,6 @@
 }
 
 @media (max-width: 480px) {
-  .board-frame {
-    border-image-width: 14px;
-    padding: 10px;
-  }
-
   .promo-btn {
     width: 48px;
     height: 48px;

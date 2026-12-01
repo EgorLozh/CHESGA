@@ -1,0 +1,46 @@
+.energy-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.energy-label {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 9px;
+  color: var(--gold);
+}
+
+.energy-row {
+  display: grid;
+  grid-template-columns: 36px 1fr 28px;
+  gap: 8px;
+  align-items: center;
+  font-size: 18px;
+  color: var(--ink-muted);
+}
+
+.energy-bar {
+  height: 12px;
+  background: var(--bg-deep);
+  border: 2px solid var(--purple);
+}
+
+.energy-fill {
+  height: 100%;
+  max-width: 100%;
+  transition: width 0.2s ease;
+}
+
+.energy-fill.is-white {
+  background: linear-gradient(90deg, var(--gold), var(--gold-bright));
+}
+
+.energy-fill.is-black {
+  background: linear-gradient(90deg, var(--purple), var(--purple-bright));
+}
+
+.energy-value {
+  text-align: right;
+  color: var(--ink);
+}

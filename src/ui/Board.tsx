@@ -1,7 +1,13 @@
+import type { OverlayKind } from '@/core/rules/ability'
 import type { ChessMove, ChessState, PieceType, Square } from '@/core/rules/chess'
 import { squareFile, squareRank } from '@/core/rules/chess'
 import { pieceSrc } from './pieces'
 import './Board.css'
+
+export interface SquareOverlay {
+  square: Square
+  kind: OverlayKind
+}
 
 export interface BoardProps {
   state: ChessState
@@ -12,6 +18,8 @@ export interface BoardProps {
   onSquareClick: (sq: Square) => void
   pendingPromotion?: { from: Square; to: Square } | null
   onPromote?: (piece: PieceType) => void
+  overlays?: SquareOverlay[]
+  abilityTargets?: Square[]
 }
 
 function squareFromDisplay(index: number, orientation: 'w' | 'b'): Square {
@@ -34,9 +42,14 @@ export function Board({
   onSquareClick,
   pendingPromotion,
   onPromote,
+  overlays = [],
+  abilityTargets = [],
 }: BoardProps) {
   const targets = new Set<Square>()
   const captureTargets = new Set<Square>()
+  const overlayBySquare = new Map<Square, OverlayKind>()
+  for (const o of overlays) overlayBySquare.set(o.square, o.kind)
+  const abilitySet = new Set(abilityTargets)
 
   if (selected !== null) {
     for (const m of legalMoves) {
@@ -54,6 +67,8 @@ export function Board({
     const isTarget = targets.has(sq)
     const isCapture = captureTargets.has(sq)
     const isLight = (squareFile(sq) + squareRank(sq)) % 2 === 1
+    const overlay = overlayBySquare.get(sq)
+    const isAbilityTarget = abilitySet.has(sq)
 
     return (
       <button
@@ -65,6 +80,8 @@ export function Board({
           isSelected ? 'is-selected' : '',
           isTarget ? 'is-target' : '',
           isCapture ? 'is-capture' : '',
+          overlay ? `has-overlay overlay-${overlay}` : '',
+          isAbilityTarget ? 'is-ability-target' : '',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -72,6 +89,12 @@ export function Board({
         disabled={!interactive}
         aria-label={`Square ${sq}`}
       >
+        {overlay === 'wall' && <span className="overlay-mark overlay-barrier" />}
+        {overlay === 'freeze' && <span className="overlay-mark overlay-ice" />}
+        {overlay === 'shield' && <span className="overlay-mark overlay-shield" />}
+        {overlay === 'armor' && <span className="overlay-mark overlay-armor" />}
+        {overlay === 'trap' && <span className="overlay-mark overlay-trap" />}
+        {overlay === 'clone' && <span className="overlay-mark overlay-clone" />}
         {piece && (
           <img
             className="board-piece"
@@ -95,8 +118,8 @@ export function Board({
           {cells}
         </div>
         {pendingPromotion && onPromote && (
-          <div className="promo-overlay" role="dialog" aria-label="Choose promotion">
-            <p className="promo-title">Promote</p>
+          <div className="promo-overlay" role="dialog" aria-label="Превращение пешки">
+            <p className="promo-title">Превращение</p>
             <div className="promo-choices">
               {PROMO_PIECES.map((t) => {
                 const color = state.turn

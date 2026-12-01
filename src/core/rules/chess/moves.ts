@@ -1,3 +1,8 @@
+import {
+  bindDefaultOccupancy,
+  type OccupancyQuery,
+} from '../chessCore/occupancy'
+import type { LegalMovePolicy } from '../chessCore/policies'
 import { isInCheck, isSquareAttacked } from './attack'
 import type { ChessMove, ChessState, Color, Piece, PieceType, Square } from './types'
 import {
@@ -8,6 +13,20 @@ import {
   squareFile,
   squareRank,
 } from './types'
+
+export type { OccupancyQuery }
+export type { LegalMovePolicy }
+
+export function cloneChessState(state: ChessState): ChessState {
+  return {
+    board: state.board.slice(),
+    turn: state.turn,
+    castling: { ...state.castling },
+    epSquare: state.epSquare,
+    halfmove: state.halfmove,
+    fullmove: state.fullmove,
+  }
+}
 
 const KNIGHT_DELTAS = [
   [1, 2],
@@ -49,21 +68,11 @@ function onBoard(file: number, rank: number): boolean {
   return file >= 0 && file < 8 && rank >= 0 && rank < 8
 }
 
-function cloneState(state: ChessState): ChessState {
-  return {
-    board: state.board.slice(),
-    turn: state.turn,
-    castling: { ...state.castling },
-    epSquare: state.epSquare,
-    halfmove: state.halfmove,
-    fullmove: state.fullmove,
-  }
-}
-
 function addPawnMoves(
   state: ChessState,
   from: Square,
   color: Color,
+  occupancy: OccupancyQuery,
   moves: ChessMove[],
 ): void {
   const file = squareFile(from)
@@ -87,14 +96,18 @@ function addPawnMoves(
   const oneR = rank + dir
   if (onBoard(file, oneR)) {
     const to = makeSquare(file, oneR)
-    if (!state.board[to]) {
+    const land = occupancy.land(to, color)
+    if (land.allowed && !land.capture) {
       pushPromoOrMove(to, null)
       // Double push
       if (rank === startRank) {
         const twoR = rank + 2 * dir
         const two = makeSquare(file, twoR)
-        if (!state.board[two]) {
-          moves.push({ from, to: two, capture: null })
+        if (!occupancy.blocksTraversal(to)) {
+          const landTwo = occupancy.land(two, color)
+          if (landTwo.allowed && !landTwo.capture) {
+            moves.push({ from, to: two, capture: null })
+          }
         }
       }
     }
@@ -106,15 +119,18 @@ function addPawnMoves(
     const r = rank + dir
     if (!onBoard(f, r)) continue
     const to = makeSquare(f, r)
-    const target = state.board[to]
-    if (target && pieceColor(target) !== color) {
-      pushPromoOrMove(to, target)
+    const land = occupancy.land(to, color)
+    if (land.allowed && land.capture) {
+      pushPromoOrMove(to, land.capture)
     }
     // En passant
     if (state.epSquare === to) {
-      const capturedSq = makeSquare(f, rank)
-      const captured = state.board[capturedSq]
-      pushPromoOrMove(to, captured ?? null, true)
+      const epLand = occupancy.land(to, color)
+      if (epLand.allowed) {
+        const capturedSq = makeSquare(f, rank)
+        const captured = state.board[capturedSq]
+        pushPromoOrMove(to, captured ?? null, true)
+      }
     }
   }
 }
@@ -124,6 +140,7 @@ function addSlideMoves(
   from: Square,
   color: Color,
   dirs: number[][],
+  occupancy: OccupancyQuery,
   moves: ChessMove[],
 ): void {
   const file = squareFile(from)
@@ -133,12 +150,17 @@ function addSlideMoves(
     let r = rank + dr
     while (onBoard(f, r)) {
       const to = makeSquare(f, r)
-      const target = state.board[to]
-      if (!target) {
-        moves.push({ from, to, capture: null })
+      const land = occupancy.land(to, color)
+      const occupied = state.board[to] !== null
+
+      if (!occupied) {
+        if (land.allowed) {
+          moves.push({ from, to, capture: null })
+        }
+        if (occupancy.blocksTraversal(to) || !land.allowed) break
       } else {
-        if (pieceColor(target) !== color) {
-          moves.push({ from, to, capture: target })
+        if (land.allowed && land.capture) {
+          moves.push({ from, to, capture: land.capture })
         }
         break
       }
@@ -149,9 +171,10 @@ function addSlideMoves(
 }
 
 function addKnightMoves(
-  state: ChessState,
+  _state: ChessState,
   from: Square,
   color: Color,
+  occupancy: OccupancyQuery,
   moves: ChessMove[],
 ): void {
   const file = squareFile(from)
@@ -161,17 +184,28 @@ function addKnightMoves(
     const r = rank + dr
     if (!onBoard(f, r)) continue
     const to = makeSquare(f, r)
-    const target = state.board[to]
-    if (!target || pieceColor(target) !== color) {
-      moves.push({ from, to, capture: target ?? null })
+    const land = occupancy.land(to, color)
+    if (land.allowed) {
+      moves.push({ from, to, capture: land.capture })
     }
   }
+}
+
+function isVacantForCastle(
+  occupancy: OccupancyQuery,
+  sq: Square,
+  color: Color,
+): boolean {
+  if (occupancy.blocksTraversal(sq)) return false
+  const land = occupancy.land(sq, color)
+  return land.allowed && !land.capture
 }
 
 function addKingMoves(
   state: ChessState,
   from: Square,
   color: Color,
+  occupancy: OccupancyQuery,
   moves: ChessMove[],
 ): void {
   const file = squareFile(from)
@@ -181,14 +215,14 @@ function addKingMoves(
     const r = rank + dr
     if (!onBoard(f, r)) continue
     const to = makeSquare(f, r)
-    const target = state.board[to]
-    if (!target || pieceColor(target) !== color) {
-      moves.push({ from, to, capture: target ?? null })
+    const land = occupancy.land(to, color)
+    if (land.allowed) {
+      moves.push({ from, to, capture: land.capture })
     }
   }
 
   // Castling
-  if (isInCheck(state, color)) return
+  if (isInCheck(state, color, occupancy)) return
   const enemy = opposite(color)
   const backRank = color === 'w' ? 0 : 7
   if (rank !== backRank || file !== 4) return
@@ -201,10 +235,10 @@ function addKingMoves(
     const f1 = makeSquare(5, backRank)
     const f2 = makeSquare(6, backRank)
     if (
-      !state.board[f1] &&
-      !state.board[f2] &&
-      !isSquareAttacked(state, f1, enemy) &&
-      !isSquareAttacked(state, f2, enemy)
+      isVacantForCastle(occupancy, f1, color) &&
+      isVacantForCastle(occupancy, f2, color) &&
+      !isSquareAttacked(state, f1, enemy, occupancy) &&
+      !isSquareAttacked(state, f2, enemy, occupancy)
     ) {
       moves.push({ from, to: f2, capture: null, isCastle: true })
     }
@@ -215,19 +249,29 @@ function addKingMoves(
     const f2 = makeSquare(2, backRank)
     const f3 = makeSquare(1, backRank)
     if (
-      !state.board[f1] &&
-      !state.board[f2] &&
-      !state.board[f3] &&
-      !isSquareAttacked(state, f1, enemy) &&
-      !isSquareAttacked(state, f2, enemy)
+      isVacantForCastle(occupancy, f1, color) &&
+      isVacantForCastle(occupancy, f2, color) &&
+      isVacantForCastle(occupancy, f3, color) &&
+      !isSquareAttacked(state, f1, enemy, occupancy) &&
+      !isSquareAttacked(state, f2, enemy, occupancy)
     ) {
       moves.push({ from, to: f2, capture: null, isCastle: true })
     }
   }
 }
 
+export interface GenerateMovesOptions {
+  occupancy?: OccupancyQuery
+  policy?: LegalMovePolicy
+  /** Drop all moves originating from these squares (e.g. freeze). */
+  filterFrom?: (from: Square, moves: ChessMove[]) => ChessMove[]
+}
+
 /** Pseudo-legal moves (may leave king in check). */
-export function generatePseudoLegalMoves(state: ChessState): ChessMove[] {
+export function generatePseudoLegalMoves(
+  state: ChessState,
+  occupancy: OccupancyQuery = bindDefaultOccupancy(state),
+): ChessMove[] {
   const moves: ChessMove[] = []
   const color = state.turn
 
@@ -238,23 +282,23 @@ export function generatePseudoLegalMoves(state: ChessState): ChessMove[] {
 
     switch (type) {
       case 'p':
-        addPawnMoves(state, from, color, moves)
+        addPawnMoves(state, from, color, occupancy, moves)
         break
       case 'n':
-        addKnightMoves(state, from, color, moves)
+        addKnightMoves(state, from, color, occupancy, moves)
         break
       case 'b':
-        addSlideMoves(state, from, color, BISHOP_DIRS, moves)
+        addSlideMoves(state, from, color, BISHOP_DIRS, occupancy, moves)
         break
       case 'r':
-        addSlideMoves(state, from, color, ROOK_DIRS, moves)
+        addSlideMoves(state, from, color, ROOK_DIRS, occupancy, moves)
         break
       case 'q':
-        addSlideMoves(state, from, color, BISHOP_DIRS, moves)
-        addSlideMoves(state, from, color, ROOK_DIRS, moves)
+        addSlideMoves(state, from, color, BISHOP_DIRS, occupancy, moves)
+        addSlideMoves(state, from, color, ROOK_DIRS, occupancy, moves)
         break
       case 'k':
-        addKingMoves(state, from, color, moves)
+        addKingMoves(state, from, color, occupancy, moves)
         break
     }
   }
@@ -263,7 +307,7 @@ export function generatePseudoLegalMoves(state: ChessState): ChessMove[] {
 }
 
 export function applyMove(state: ChessState, move: ChessMove): ChessState {
-  const next = cloneState(state)
+  const next = cloneChessState(state)
   const piece = next.board[move.from]
   if (!piece) return next
 
@@ -344,18 +388,35 @@ export function applyMove(state: ChessState, move: ChessMove): ChessState {
   return next
 }
 
-export function generateLegalMoves(state: ChessState): ChessMove[] {
-  const color = state.turn
-  const pseudo = generatePseudoLegalMoves(state)
-  const legal: ChessMove[] = []
+export function generateLegalMoves(
+  state: ChessState,
+  options?: GenerateMovesOptions,
+): ChessMove[] {
+  const occupancy = options?.occupancy ?? bindDefaultOccupancy(state)
+  const policy = options?.policy ?? 'classic'
+  let pseudo = generatePseudoLegalMoves(state, occupancy)
+  if (options?.filterFrom) {
+    const grouped = new Map<Square, ChessMove[]>()
+    for (const m of pseudo) {
+      const list = grouped.get(m.from) ?? []
+      list.push(m)
+      grouped.set(m.from, list)
+    }
+    pseudo = []
+    for (const [from, list] of grouped) {
+      pseudo.push(...options.filterFrom(from, list))
+    }
+  }
+  if (policy === 'king-capture') return pseudo
 
+  const color = state.turn
+  const legal: ChessMove[] = []
   for (const move of pseudo) {
     const next = applyMove(state, move)
-    if (!isInCheck(next, color)) {
+    if (!isInCheck(next, color, bindDefaultOccupancy(next))) {
       legal.push(move)
     }
   }
-
   return legal
 }
 

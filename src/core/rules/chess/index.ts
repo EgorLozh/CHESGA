@@ -1,6 +1,11 @@
 export { ChessRules, chessRules } from './ChessRules'
 export { parseFen, START_FEN } from './fen'
-export { applyMove, generateLegalMoves, movesEqual } from './moves'
+export {
+  applyMove,
+  cloneChessState,
+  generateLegalMoves,
+  movesEqual,
+} from './moves'
 export { isInCheck } from './attack'
 export type {
   CastlingRights,

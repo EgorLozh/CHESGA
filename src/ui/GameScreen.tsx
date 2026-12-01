@@ -1,48 +1,513 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AbilityAIPlayer,
+  AbilityChessRules,
   chessEvaluator,
   chessRules,
+  CLOCK_MS,
   GameSession,
   HumanPlayer,
   SearchAIPlayer,
+  type AbilityChessState,
   type AIDifficulty,
+  type PlayerAction,
   type SessionSnapshot,
 } from '@/core'
+import {
+  defaultCatalog,
+  drawBattleDeck,
+  handIds,
+  REVEAL_MS,
+  shuffleIds,
+  type AbilityId,
+} from '@/core/rules/ability'
+import type { OverlayKind } from '@/core/rules/ability'
 import type { ChessMove, ChessState, PieceType, Square } from '@/core/rules/chess'
 import { pieceColor } from '@/core/rules/chess'
+import { AbilityHand } from './AbilityHand'
+import { ActivationBanner } from './ActivationBanner'
 import { Board } from './Board'
+import type { SquareOverlay } from './Board'
+import { DeckBuilder } from './DeckBuilder'
+import { EnergyMeter } from './EnergyMeter'
+import { GameClock } from './GameClock'
 import './GameScreen.css'
 
-function statusLabel(snap: SessionSnapshot<ChessState, ChessMove>): string {
+type PlayMode = 'ability' | 'classic'
+
+function abilityStatusLabel(
+  snap: SessionSnapshot<AbilityChessState, PlayerAction>,
+): string {
+  const { status, sideToMove, state } = snap
+  if (state.pending) {
+    const title = defaultCatalog.get(state.pending.abilityId)?.view.title ?? 'Карта'
+    return state.pending.side === 'w'
+      ? `Вы активируете: ${title}`
+      : `Противник активирует: ${title}`
+  }
+  if (status.kind === 'won') {
+    const winner = status.winner === 'w' ? 'Вы победили' : 'Победил противник'
+    if (status.reason === 'king-capture') return `Король взят — ${winner}`
+    if (status.reason === 'timeout') return `Время вышло — ${winner}`
+    if (status.reason === 'no-moves') return `Нет ходов — ${winner}`
+    return winner
+  }
+  if (status.kind === 'draw') return 'Ничья'
+  if (sideToMove === 'w') return 'Ваш ход — карты, затем ход фигурой'
+  return 'Ход противника'
+}
+
+function classicStatusLabel(snap: SessionSnapshot<ChessState, ChessMove>): string {
   const { status, sideToMove } = snap
   if (status.kind === 'won') {
-    const winner = status.winner === 'w' ? 'White' : 'Black'
-    return status.reason === 'checkmate'
-      ? `Checkmate — ${winner} wins`
-      : `${winner} wins`
+    const you = status.winner === 'w'
+    const winner = you ? 'вы победили' : 'победил противник'
+    return status.reason === 'checkmate' ? `Мат — ${winner}` : winner
   }
   if (status.kind === 'draw') {
-    if (status.reason === 'stalemate') return 'Draw — stalemate'
-    return 'Draw'
+    if (status.reason === 'stalemate') return 'Ничья — пат'
+    return 'Ничья'
   }
-  const side = sideToMove === 'w' ? 'White' : 'Black'
-  if (status.reason === 'check') return `${side} to move — check!`
-  return `${side} to move`
+  const side = sideToMove === 'w' ? 'Ваш ход' : 'Ход противника'
+  if (status.reason === 'check') return `${side} — шах`
+  return side
+}
+
+function overlaysFrom(state: AbilityChessState): SquareOverlay[] {
+  const out: SquareOverlay[] = []
+  for (const key of Object.keys(state.effectsBySquare)) {
+    const sq = Number(key) as Square
+    const list = state.effectsBySquare[sq] ?? []
+    for (const effect of list) {
+      const overlay = defaultCatalog.handler(effect.typeId)?.view?.overlay as
+        | OverlayKind
+        | undefined
+      if (overlay) out.push({ square: sq, kind: overlay })
+    }
+  }
+  return out
 }
 
 export function GameScreen() {
-  const humanRef = useRef(new HumanPlayer<ChessState, ChessMove>('human'))
-  const aiRef = useRef(
-    new SearchAIPlayer(chessRules, chessEvaluator, 'medium', 'ai'),
+  const [mode, setMode] = useState<PlayMode>('ability')
+  const [difficulty, setDifficulty] = useState<AIDifficulty>('medium')
+  const [deck, setDeck] = useState<AbilityId[]>([])
+  const [battle, setBattle] = useState(0)
+  const [armed, setArmed] = useState(false)
+
+  return (
+    <div className="game-screen">
+      <header className="game-hero">
+        <img className="game-logo" src="/assets/logo.png" alt="CHESGA — шахматная игра" />
+      </header>
+      {mode === 'ability' ? (
+        armed ? (
+          <AbilityMatch
+            key={battle}
+            deck={deck}
+            difficulty={difficulty}
+            onDifficulty={setDifficulty}
+            mode={mode}
+            onMode={setMode}
+            onNewGame={() => setArmed(false)}
+          />
+        ) : (
+          <main className="game-main">
+            <DeckBuilder
+              chosen={deck}
+              onChange={setDeck}
+              onStart={() => {
+                setBattle((n) => n + 1)
+                setArmed(true)
+              }}
+            />
+            <aside className="game-panel">
+              <ModeField mode={mode} onMode={setMode} />
+              <p className="hint">
+                Соберите боевую колоду. В бою в руке четыре карты, сыгранная уходит в конец круга.
+              </p>
+            </aside>
+          </main>
+        )
+      ) : (
+        <ClassicGame
+          difficulty={difficulty}
+          onDifficulty={setDifficulty}
+          mode={mode}
+          onMode={setMode}
+        />
+      )}
+    </div>
   )
-  const sessionRef = useRef<GameSession<ChessState, ChessMove> | null>(null)
+}
+
+function ModeField({
+  mode,
+  onMode,
+}: {
+  mode: PlayMode
+  onMode: (m: PlayMode) => void
+}) {
+  return (
+    <label className="field">
+      <span>Режим</span>
+      <select value={mode} onChange={(e) => onMode(e.target.value as PlayMode)}>
+        <option value="ability">Способности</option>
+        <option value="classic">Классика</option>
+      </select>
+    </label>
+  )
+}
+
+function AbilityMatch({
+  deck,
+  difficulty,
+  onDifficulty,
+  mode,
+  onMode,
+  onNewGame,
+}: {
+  deck: AbilityId[]
+  difficulty: AIDifficulty
+  onDifficulty: (d: AIDifficulty) => void
+  mode: PlayMode
+  onMode: (m: PlayMode) => void
+  onNewGame: () => void
+}) {
+  const rulesRef = useRef<AbilityChessRules | null>(null)
+  if (!rulesRef.current) {
+    rulesRef.current = new AbilityChessRules(defaultCatalog, {
+      decks: { w: shuffleIds(deck), b: drawBattleDeck() },
+    })
+  }
+  const humanRef = useRef(new HumanPlayer<AbilityChessState, PlayerAction>('human'))
+  const aiRef = useRef(
+    new AbilityAIPlayer(rulesRef.current, difficulty, 'ai'),
+  )
+  const sessionRef = useRef<GameSession<AbilityChessState, PlayerAction> | null>(null)
 
   const [snapshot, setSnapshot] = useState<SessionSnapshot<
-    ChessState,
-    ChessMove
+    AbilityChessState,
+    PlayerAction
   > | null>(null)
   const [selected, setSelected] = useState<Square | null>(null)
-  const [difficulty, setDifficulty] = useState<AIDifficulty>('medium')
+  const [selectedAbility, setSelectedAbility] = useState<string | null>(null)
+  const [picked, setPicked] = useState<Square[]>([])
+  const [pendingPromotion, setPendingPromotion] = useState<{
+    from: Square
+    to: Square
+  } | null>(null)
+  const [thinking, setThinking] = useState(false)
+  const [clockMs, setClockMs] = useState(CLOCK_MS)
+
+  useEffect(() => {
+    const rules = rulesRef.current
+    if (!rules) return
+    const human = humanRef.current
+    const ai = aiRef.current
+    ai.setDifficulty(difficulty)
+    const session = new GameSession<AbilityChessState, PlayerAction>({
+      rules,
+      players: { w: human, b: ai },
+    })
+    sessionRef.current = session
+    const unsub = session.subscribe((snap) => {
+      setSnapshot(snap)
+      const showingCard = snap.state.pending !== null
+      setThinking(
+        snap.activePlayerId === 'ai' &&
+          snap.status.kind === 'playing' &&
+          !showingCard,
+      )
+      if (snap.sideToMove === 'w' && !showingCard) {
+        setSelected(null)
+        setPendingPromotion(null)
+        setSelectedAbility(null)
+        setPicked([])
+      }
+    })
+    void session.start()
+    return () => {
+      unsub()
+      session.stop()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const humanTurn = snapshot?.activePlayerId === 'human'
+  const playing = snapshot?.status.kind === 'playing'
+  const pending = snapshot?.state.pending ?? null
+  const humanCanCancel = Boolean(
+    pending &&
+      humanTurn &&
+      snapshot?.legalMoves.some(
+        (a) => a.kind === 'ability' && a.abilityId === 'cancel',
+      ),
+  )
+
+  useEffect(() => {
+    if (!humanTurn || !playing || pending) return
+    const id = window.setInterval(() => {
+      setClockMs((ms) => Math.max(0, ms - 200))
+    }, 200)
+    return () => window.clearInterval(id)
+  }, [humanTurn, playing, pending])
+
+  useEffect(() => {
+    if (clockMs <= 0 && playing) {
+      sessionRef.current?.forfeit('w', 'timeout')
+    }
+  }, [clockMs, playing])
+
+  useEffect(() => {
+    if (!pending || !humanTurn || humanCanCancel) return
+    const id = window.setTimeout(() => {
+      humanRef.current.submitMove({ kind: 'pass' })
+    }, REVEAL_MS)
+    return () => window.clearTimeout(id)
+  }, [pending, humanTurn, humanCanCancel])
+
+  const chessMoves = useMemo(() => {
+    if (!snapshot || pending) return []
+    return snapshot.legalMoves
+      .filter((a): a is Extract<PlayerAction, { kind: 'chess' }> => a.kind === 'chess')
+      .map((a) => a.move)
+  }, [snapshot, pending])
+
+  const abilityActions = useMemo(() => {
+    if (!snapshot) return []
+    return snapshot.legalMoves.filter(
+      (a): a is Extract<PlayerAction, { kind: 'ability' }> => a.kind === 'ability',
+    )
+  }, [snapshot])
+
+  const playableIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const a of abilityActions) ids.add(a.abilityId)
+    return ids
+  }, [abilityActions])
+
+  const abilityTargets = useMemo(() => {
+    if (pending) return pending.squares
+    if (!selectedAbility) return []
+    return abilityActions
+      .filter(
+        (a) =>
+          a.abilityId === selectedAbility &&
+          picked.every((sq, i) => a.target.squares[i] === sq),
+      )
+      .map((a) => a.target.squares[picked.length])
+      .filter((sq): sq is Square => sq !== undefined)
+  }, [abilityActions, selectedAbility, picked, pending])
+
+  const handCards = useMemo(() => {
+    const ids = handIds(snapshot?.state.ring.w ?? [])
+    return ids
+      .map((id) => defaultCatalog.get(id))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p))
+  }, [snapshot])
+
+  const trySubmit = useCallback((action: PlayerAction) => {
+    const human = humanRef.current
+    if (!human.isWaiting) return
+    const ok = human.submitMove(action)
+    if (ok) {
+      setSelected(null)
+      setPendingPromotion(null)
+      setSelectedAbility(null)
+      setPicked([])
+    }
+  }, [])
+
+  const onSelectAbility = useCallback(
+    (id: string | null) => {
+      if (!id) {
+        setSelectedAbility(null)
+        setPicked([])
+        return
+      }
+      const mine = abilityActions.filter((a) => a.abilityId === id)
+      const instant = mine.find((a) => a.target.squares.length === 0)
+      if (instant && mine.every((a) => a.target.squares.length === 0)) {
+        trySubmit(instant)
+        return
+      }
+      if (selectedAbility === id) {
+        setSelectedAbility(null)
+        setPicked([])
+        return
+      }
+      setSelectedAbility(id)
+      setPicked([])
+      setSelected(null)
+    },
+    [abilityActions, selectedAbility, trySubmit],
+  )
+
+  const onSquareClick = useCallback(
+    (sq: Square) => {
+      if (!snapshot || !humanTurn || pendingPromotion || pending) return
+
+      if (selectedAbility) {
+        const next = [...picked, sq]
+        const matches = abilityActions.filter(
+          (a) =>
+            a.abilityId === selectedAbility &&
+            next.every((square, i) => a.target.squares[i] === square),
+        )
+        const exact = matches.find((a) => a.target.squares.length === next.length)
+        if (exact && matches.every((a) => a.target.squares.length === next.length)) {
+          trySubmit(exact)
+          return
+        }
+        if (matches.some((a) => a.target.squares.length > next.length)) {
+          setPicked(next)
+          return
+        }
+        setSelectedAbility(null)
+        setPicked([])
+        return
+      }
+
+      const piece = snapshot.state.chess.board[sq]
+      if (selected !== null) {
+        const candidates = chessMoves.filter((m) => m.from === selected && m.to === sq)
+        if (candidates.length > 0) {
+          const needsPromo = candidates.some((m) => m.promotion)
+          if (needsPromo) {
+            setPendingPromotion({ from: selected, to: sq })
+            return
+          }
+          trySubmit({ kind: 'chess', move: candidates[0] })
+          return
+        }
+      }
+
+      if (piece && pieceColor(piece) === 'w') setSelected(sq)
+      else setSelected(null)
+    },
+    [
+      snapshot,
+      humanTurn,
+      pendingPromotion,
+      pending,
+      selectedAbility,
+      picked,
+      abilityActions,
+      selected,
+      chessMoves,
+      trySubmit,
+    ],
+  )
+
+  const onPromote = useCallback(
+    (promo: PieceType) => {
+      if (!pendingPromotion) return
+      const move = chessMoves.find(
+        (m) =>
+          m.from === pendingPromotion.from &&
+          m.to === pendingPromotion.to &&
+          m.promotion === promo,
+      )
+      if (move) trySubmit({ kind: 'chess', move })
+    },
+    [pendingPromotion, chessMoves, trySubmit],
+  )
+
+  const label = snapshot ? abilityStatusLabel(snapshot) : 'Загрузка…'
+  if (!snapshot) return null
+  const announced = pending ? defaultCatalog.get(pending.abilityId) : undefined
+
+  return (
+    <main className="game-main">
+      <div className="game-stage">
+        <div className="board-wrap">
+          <Board
+            state={snapshot.state.chess}
+            legalMoves={humanTurn && !selectedAbility && !pending ? chessMoves : []}
+            selected={selected}
+            interactive={humanTurn && !pendingPromotion && !pending}
+            onSquareClick={onSquareClick}
+            pendingPromotion={pendingPromotion}
+            onPromote={onPromote}
+            overlays={overlaysFrom(snapshot.state)}
+            abilityTargets={humanTurn || pending ? abilityTargets : []}
+          />
+          {announced && pending && (
+            <ActivationBanner
+              plugin={announced}
+              who={pending.side === 'w' ? 'Вы' : 'Противник'}
+              canSkip={humanCanCancel}
+              onSkip={() => trySubmit({ kind: 'pass' })}
+            />
+          )}
+        </div>
+        <AbilityHand
+          cards={handCards}
+          selectedId={selectedAbility}
+          playableIds={playableIds}
+          disabled={!humanTurn || Boolean(pendingPromotion) || (Boolean(pending) && !humanCanCancel)}
+          onSelect={onSelectAbility}
+        />
+      </div>
+
+      <aside className="game-panel">
+        <p className={`game-status ${thinking ? 'is-thinking' : ''}`}>
+          {thinking ? 'Компьютер думает…' : label}
+        </p>
+        <GameClock remainingMs={clockMs} />
+        <EnergyMeter white={snapshot.state.energy.w} black={snapshot.state.energy.b} />
+
+        <ModeField mode={mode} onMode={onMode} />
+
+        <label className="field">
+          <span>Сложность</span>
+          <select
+            value={difficulty}
+            onChange={(e) => {
+              const value = e.target.value as AIDifficulty
+              onDifficulty(value)
+              aiRef.current.setDifficulty(value)
+            }}
+          >
+            <option value="easy">Легко</option>
+            <option value="medium">Средне</option>
+            <option value="hard">Сложно</option>
+          </select>
+        </label>
+
+        <p className="hint">
+          Карты тратят энергию. Сыгранная карта уходит в конец колоды. Отмена — единственная
+          карта чужого хода. Побеждает тот, кто заберёт короля.
+        </p>
+
+        <button type="button" className="btn-primary" onClick={onNewGame}>
+          Новая партия
+        </button>
+      </aside>
+    </main>
+  )
+}
+
+function ClassicGame({
+  difficulty,
+  onDifficulty,
+  mode,
+  onMode,
+}: {
+  difficulty: AIDifficulty
+  onDifficulty: (d: AIDifficulty) => void
+  mode: PlayMode
+  onMode: (m: PlayMode) => void
+}) {
+  const humanRef = useRef(new HumanPlayer<ChessState, ChessMove>('human'))
+  const aiRef = useRef(new SearchAIPlayer(chessRules, chessEvaluator, difficulty, 'ai'))
+  const sessionRef = useRef<GameSession<ChessState, ChessMove> | null>(null)
+
+  const [snapshot, setSnapshot] = useState<SessionSnapshot<ChessState, ChessMove> | null>(
+    null,
+  )
+  const [selected, setSelected] = useState<Square | null>(null)
   const [pendingPromotion, setPendingPromotion] = useState<{
     from: Square
     to: Square
@@ -71,7 +536,6 @@ export function GameScreen() {
       unsub()
       session.stop()
     }
-    // Mount once — difficulty updates apply via aiRef / New game
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -94,9 +558,7 @@ export function GameScreen() {
       const piece = state.board[sq]
 
       if (selected !== null) {
-        const candidates = legalMoves.filter(
-          (m) => m.from === selected && m.to === sq,
-        )
+        const candidates = legalMoves.filter((m) => m.from === selected && m.to === sq)
         if (candidates.length > 0) {
           const needsPromo = candidates.some((m) => m.promotion)
           if (needsPromo) {
@@ -108,11 +570,8 @@ export function GameScreen() {
         }
       }
 
-      if (piece && pieceColor(piece) === 'w') {
-        setSelected(sq)
-      } else {
-        setSelected(null)
-      }
+      if (piece && pieceColor(piece) === 'w') setSelected(sq)
+      else setSelected(null)
     },
     [snapshot, humanTurn, selected, pendingPromotion, trySubmit],
   )
@@ -131,7 +590,7 @@ export function GameScreen() {
     [pendingPromotion, snapshot, trySubmit],
   )
 
-  const onNewGame = () => {
+  const restart = () => {
     const session = sessionRef.current
     if (!session) return
     aiRef.current.setDifficulty(difficulty)
@@ -143,65 +602,50 @@ export function GameScreen() {
     })
   }
 
-  const onDifficultyChange = (value: AIDifficulty) => {
-    setDifficulty(value)
-    aiRef.current.setDifficulty(value)
-  }
-
-  const label = useMemo(
-    () => (snapshot ? statusLabel(snapshot) : 'Loading…'),
-    [snapshot],
-  )
-
+  const label = snapshot ? classicStatusLabel(snapshot) : 'Загрузка…'
   if (!snapshot) return null
 
   return (
-    <div className="game-screen">
-      <header className="game-hero">
-        <img
-          className="game-logo"
-          src="/assets/logo.png"
-          alt="CHESGA — chess game"
-        />
-      </header>
+    <main className="game-main">
+      <Board
+        state={snapshot.state}
+        legalMoves={humanTurn ? snapshot.legalMoves : []}
+        selected={selected}
+        interactive={humanTurn && !pendingPromotion}
+        onSquareClick={onSquareClick}
+        pendingPromotion={pendingPromotion}
+        onPromote={onPromote}
+      />
 
-      <main className="game-main">
-        <Board
-          state={snapshot.state}
-          legalMoves={humanTurn ? snapshot.legalMoves : []}
-          selected={selected}
-          interactive={humanTurn && !pendingPromotion}
-          onSquareClick={onSquareClick}
-          pendingPromotion={pendingPromotion}
-          onPromote={onPromote}
-        />
+      <aside className="game-panel">
+        <p className={`game-status ${thinking ? 'is-thinking' : ''}`}>
+          {thinking ? 'Компьютер думает…' : label}
+        </p>
 
-        <aside className="game-panel">
-          <p className={`game-status ${thinking ? 'is-thinking' : ''}`}>
-            {thinking ? 'Computer is thinking…' : label}
-          </p>
+        <ModeField mode={mode} onMode={onMode} />
 
-          <label className="field">
-            <span>Difficulty</span>
-            <select
-              value={difficulty}
-              onChange={(e) =>
-                onDifficultyChange(e.target.value as AIDifficulty)
-              }
-            >
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
-            </select>
-          </label>
+        <label className="field">
+          <span>Сложность</span>
+          <select
+            value={difficulty}
+            onChange={(e) => {
+              const value = e.target.value as AIDifficulty
+              onDifficulty(value)
+              aiRef.current.setDifficulty(value)
+            }}
+          >
+            <option value="easy">Легко</option>
+            <option value="medium">Средне</option>
+            <option value="hard">Сложно</option>
+          </select>
+        </label>
 
-          <p className="hint">You play White. Click a piece, then a square.</p>
+        <p className="hint">Вы играете белыми. Нажмите фигуру, затем клетку.</p>
 
-          <button type="button" className="btn-primary" onClick={onNewGame}>
-            New game
-          </button>
-        </aside>
-      </main>
-    </div>
+        <button type="button" className="btn-primary" onClick={restart}>
+          Новая партия
+        </button>
+      </aside>
+    </main>
   )
 }

@@ -1,6 +1,5 @@
 import type { Evaluator, GameRules } from '../types'
-import type { ChessMove, ChessState } from '../rules/chess'
-import { generateCaptureMoves } from '../rules/chess/moves'
+import type { ChessMove } from '../rules/chess'
 
 export interface SearchOptions {
   maxDepth: number
@@ -30,10 +29,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export async function searchBestMove(
-  rules: GameRules<ChessState, ChessMove>,
-  evaluator: Evaluator<ChessState>,
-  state: ChessState,
+function isCaptureLike(move: ChessMove): boolean {
+  return Boolean(move.capture || move.isEnPassant || move.promotion)
+}
+
+export async function searchBestMove<TState>(
+  rules: GameRules<TState, ChessMove>,
+  evaluator: Evaluator<TState>,
+  state: TState,
   options: SearchOptions,
 ): Promise<SearchResult> {
   const start = performance.now()
@@ -51,16 +54,12 @@ export async function searchBestMove(
 
   const timedOut = () => performance.now() - start >= timeLimit
 
-  const quiesce = (
-    s: ChessState,
-    alpha: number,
-    beta: number,
-  ): number => {
+  const quiesce = (s: TState, alpha: number, beta: number): number => {
     const standPat = evaluator.evaluate(s)
     if (standPat >= beta) return beta
     if (alpha < standPat) alpha = standPat
 
-    const captures = orderMoves(generateCaptureMoves(s))
+    const captures = orderMoves(rules.legalMoves(s).filter(isCaptureLike))
     for (const move of captures) {
       if (timedOut()) break
       const next = rules.apply(s, move)
@@ -72,7 +71,7 @@ export async function searchBestMove(
   }
 
   const alphabeta = (
-    s: ChessState,
+    s: TState,
     depth: number,
     alpha: number,
     beta: number,

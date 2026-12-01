@@ -29,6 +29,7 @@ export class GameSession<TState, TMove> {
   private listeners = new Set<SessionListener<TState, TMove>>()
   private running = false
   private generation = 0
+  private overrideStatus: GameStatus | null = null
 
   constructor(options: GameSessionOptions<TState, TMove>) {
     this.rules = options.rules
@@ -37,7 +38,7 @@ export class GameSession<TState, TMove> {
   }
 
   getSnapshot(): SessionSnapshot<TState, TMove> {
-    const status = this.rules.status(this.state)
+    const status = this.overrideStatus ?? this.rules.status(this.state)
     const side = this.rules.sideToMove(this.state)
     const legalMoves =
       status.kind === 'playing' ? this.rules.legalMoves(this.state) : []
@@ -65,10 +66,21 @@ export class GameSession<TState, TMove> {
   /** Restart with optional new player map. */
   reset(players?: Record<string, Player<TState, TMove>>): void {
     this.stop()
+    this.overrideStatus = null
     if (players) this.players = players
     this.state = this.rules.initialState()
     this.emit()
     void this.start()
+  }
+
+  /** End the game immediately. `loser` is the side key (e.g. 'w'). */
+  forfeit(loser: string, reason = 'timeout'): void {
+    const winner =
+      Object.keys(this.players).find((k) => k !== loser) ??
+      (loser === 'w' ? 'b' : 'w')
+    this.overrideStatus = { kind: 'won', winner, reason }
+    this.stop()
+    this.emit()
   }
 
   stop(): void {

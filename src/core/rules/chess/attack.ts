@@ -1,3 +1,7 @@
+import {
+  bindDefaultOccupancy,
+  type OccupancyQuery,
+} from '../chessCore/occupancy'
 import type { ChessState, Color, Piece, Square } from './types'
 import { pieceColor, pieceType, squareFile, squareRank } from './types'
 
@@ -54,6 +58,7 @@ export function isSquareAttacked(
   state: ChessState,
   sq: Square,
   byColor: Color,
+  occupancy: OccupancyQuery = bindDefaultOccupancy(state),
 ): boolean {
   const tf = squareFile(sq)
   const tr = squareRank(sq)
@@ -94,16 +99,19 @@ export function isSquareAttacked(
     let f = tf + df
     let r = tr + dr
     while (onBoard(f, r)) {
-      const p = state.board[r * 8 + f]
-      if (p) {
-        if (pieceColor(p) === byColor) {
-          const t = pieceType(p)
-          if (t === 'b' || t === 'q') return true
-        }
-        break
+      const idx = r * 8 + f
+      const p = state.board[idx]
+      if (!p) {
+        if (occupancy.blocksTraversal(idx)) break
+        f += df
+        r += dr
+        continue
       }
-      f += df
-      r += dr
+      if (pieceColor(p) === byColor) {
+        const t = pieceType(p)
+        if (t === 'b' || t === 'q') return true
+      }
+      break
     }
   }
 
@@ -112,24 +120,36 @@ export function isSquareAttacked(
     let f = tf + df
     let r = tr + dr
     while (onBoard(f, r)) {
-      const p = state.board[r * 8 + f]
-      if (p) {
-        if (pieceColor(p) === byColor) {
-          const t = pieceType(p)
-          if (t === 'r' || t === 'q') return true
-        }
-        break
+      const idx = r * 8 + f
+      const p = state.board[idx]
+      if (!p) {
+        if (occupancy.blocksTraversal(idx)) break
+        f += df
+        r += dr
+        continue
       }
-      f += df
-      r += dr
+      if (pieceColor(p) === byColor) {
+        const t = pieceType(p)
+        if (t === 'r' || t === 'q') return true
+      }
+      break
     }
   }
 
   return false
 }
 
-export function isInCheck(state: ChessState, color: Color): boolean {
+export function isInCheck(
+  state: ChessState,
+  color: Color,
+  occupancy: OccupancyQuery = bindDefaultOccupancy(state),
+): boolean {
   const king = findKing(state, color)
   if (king === null) return false
-  return isSquareAttacked(state, king, color === 'w' ? 'b' : 'w')
+  return isSquareAttacked(
+    state,
+    king,
+    color === 'w' ? 'b' : 'w',
+    occupancy,
+  )
 }
