@@ -11,10 +11,14 @@ export function DeckBuilder({
   chosen,
   onChange,
   onStart,
+  canStart = true,
+  startLabel = 'В бой',
 }: {
   chosen: AbilityId[]
   onChange: (ids: AbilityId[]) => void
   onStart: () => void
+  canStart?: boolean
+  startLabel?: string
 }) {
   const cards = ALL_ABILITY_IDS.map((id) => defaultCatalog.get(id)).filter(
     (card): card is NonNullable<typeof card> => Boolean(card),
@@ -38,8 +42,13 @@ export function DeckBuilder({
           </p>
           <p>Выберите до шести карт. В руке будут четыре, остальные придут по кругу.</p>
         </div>
-        <button type="button" className="btn-primary" onClick={onStart}>
-          В бой
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={onStart}
+          disabled={!canStart}
+        >
+          {startLabel}
         </button>
       </div>
       <div className="deck-grid">

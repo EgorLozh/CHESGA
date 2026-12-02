@@ -70,9 +70,14 @@
   transform: none;
 }
 
-.deck-grid .card-view:hover,
 .deck-grid .card-view.is-selected {
   transform: translateY(-10px) scale(1.04);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .deck-grid .card-view:hover {
+    transform: translateY(-10px) scale(1.04);
+  }
 }
 
 .activation-banner {
@@ -116,4 +121,95 @@
   display: flex;
   gap: 8px;
   pointer-events: auto;
+}
+
+@media (max-width: 760px) {
+  .ability-hand {
+    width: 100%;
+  }
+
+  .ability-fan {
+    min-height: 0;
+    width: 100%;
+    gap: 4px;
+    padding: 10px 0 0;
+  }
+
+  .ability-fan .card-view {
+    width: clamp(70px, 21vw, 104px);
+    margin: 0;
+    transform: none;
+  }
+
+  .ability-fan .card-view.is-selected {
+    transform: translateY(-12px) scale(1.04);
+  }
+
+  .ability-fan .card-view.is-disabled:hover {
+    transform: none;
+  }
+
+  .ability-fan .card-name,
+  .deck-grid .card-name {
+    font-size: 14px;
+    line-height: 1.05;
+    overflow-wrap: anywhere;
+  }
+
+  .ability-fan .card-name {
+    min-height: 2.15em;
+  }
+
+  .deck-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .deck-head .btn-primary {
+    width: 100%;
+  }
+
+  .deck-head p {
+    font-size: 18px;
+  }
+
+  .deck-grid {
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    gap: 12px 8px;
+    padding-bottom: 12px;
+  }
+
+  .deck-grid .card-view {
+    width: 100%;
+  }
+
+  .card-tip {
+    width: min(210px, calc(100vw - 24px));
+  }
+
+  .activation-banner .card-view {
+    width: min(150px, 46vw);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .ability-hand-title {
+    display: none;
+  }
+
+  .ability-fan {
+    min-height: 0;
+    padding: 4px 0 0;
+    gap: 4px;
+  }
+
+  .ability-fan .card-view {
+    width: 68px;
+    margin: 0;
+    transform: none;
+  }
+
+  .ability-fan .card-name {
+    font-size: 14px;
+  }
 }

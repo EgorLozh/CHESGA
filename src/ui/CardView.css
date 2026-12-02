@@ -16,11 +16,17 @@
   transition: transform 0.16s ease;
 }
 
-.card-view:hover,
-.card-view:focus-visible,
 .card-view.is-selected {
-  transform: translateY(-28px) rotate(0deg) scale(1.06);
+  transform: translateY(-18px) rotate(0deg) scale(1.05);
   z-index: 5;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-view:hover,
+  .card-view:focus-visible {
+    transform: translateY(-28px) rotate(0deg) scale(1.06);
+    z-index: 5;
+  }
 }
 
 .card-view.is-disabled {
@@ -72,8 +78,9 @@
 
 .card-name {
   font-size: 18px;
-  line-height: 1;
+  line-height: 1.05;
   text-align: center;
+  max-width: 100%;
 }
 
 .card-tip {

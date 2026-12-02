@@ -34,6 +34,7 @@
   cursor: pointer;
   min-width: 0;
   min-height: 0;
+  touch-action: manipulation;
 }
 
 .board-square:disabled {
@@ -69,7 +70,7 @@
   position: absolute;
   inset: 12%;
   pointer-events: none;
-  z-index: 1;
+  z-index: 3;
 }
 
 .overlay-barrier {
@@ -163,11 +164,46 @@
 }
 
 .board-piece {
+  position: relative;
+  z-index: 2;
   width: 86%;
   height: 86%;
   object-fit: contain;
   pointer-events: none;
   filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, 0.35));
+}
+
+.piece-flight-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.piece-flight {
+  position: absolute;
+  left: var(--x0);
+  top: var(--y0);
+  width: 12.5%;
+  height: 12.5%;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  animation: piece-flight 0.2s ease-out forwards;
+}
+
+.piece-flight img {
+  width: 86%;
+  height: 86%;
+  object-fit: contain;
+  filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, 0.35));
+}
+
+@keyframes piece-flight {
+  to {
+    left: var(--x1);
+    top: var(--y1);
+  }
 }
 
 /* Part 1/25.png: 14×64 by 9×64. Row 6 (index 5) is white. Play 13 drawn frames. */
@@ -181,6 +217,7 @@
 }
 
 .square-fx-leap {
+  inset: -50%;
   --cols: 14;
   --rows: 9;
   --frames: 13;
@@ -192,6 +229,28 @@
 }
 
 @keyframes square-fx-leap {
+  to {
+    background-position-x: calc(var(--frames) / (var(--cols) - 1) * 100%);
+    background-position-y: calc(var(--row) * 100% / (var(--rows) - 1));
+  }
+}
+
+/* Part 7/336.png: 8×64 by 9×64. Row 6 (index 5) is white. Play 7 drawn frames.
+   1.5 cells, under the piece. */
+.square-fx-leap-land {
+  z-index: 1;
+  inset: -25%;
+  --cols: 8;
+  --rows: 9;
+  --frames: 7;
+  --row: 5;
+  background-image: url('/assets/fx/leap-land.png');
+  background-size: calc(var(--cols) * 100%) calc(var(--rows) * 100%);
+  background-position: 0% calc(var(--row) * 100% / (var(--rows) - 1));
+  animation: square-fx-leap-land 0.4s steps(7) forwards;
+}
+
+@keyframes square-fx-leap-land {
   to {
     background-position-x: calc(var(--frames) / (var(--cols) - 1) * 100%);
     background-position-y: calc(var(--row) * 100% / (var(--rows) - 1));

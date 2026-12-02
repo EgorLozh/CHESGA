@@ -88,5 +88,5 @@ export const WEREWOLF_TURNS = 1
 
 export const REVEAL_MS = 1200
 
-/** Per-side clock for the human player (ms). */
+/** Default time each side has on the clock (ms). Five minutes. */
 export const CLOCK_MS = 5 * 60 * 1000

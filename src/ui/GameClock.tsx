@@ -8,14 +8,39 @@ function formatMs(ms: number): string {
 }
 
 export function GameClock({
-  remainingMs,
+  whiteMs,
+  blackMs,
+  active,
 }: {
-  remainingMs: number
+  whiteMs: number | null
+  blackMs: number | null
+  active: 'w' | 'b' | null
 }) {
-  const low = remainingMs <= 30_000
+  if (whiteMs == null || blackMs == null) {
+    return <p className="game-clock">Без ограничения по времени</p>
+  }
   return (
-    <p className={`game-clock ${low ? 'is-low' : ''}`}>
-      Время {formatMs(remainingMs)}
+    <div className="game-clocks" aria-label="Время партии">
+      <ClockFace label="Вы" ms={whiteMs} hot={active === 'w'} />
+      <ClockFace label="Враг" ms={blackMs} hot={active === 'b'} />
+    </div>
+  )
+}
+
+function ClockFace({
+  label,
+  ms,
+  hot,
+}: {
+  label: string
+  ms: number
+  hot: boolean
+}) {
+  const low = ms <= 30_000
+  return (
+    <p className={`clock-face ${hot ? 'is-active' : ''} ${low ? 'is-low' : ''}`}>
+      <span className="clock-label">{label}</span>
+      <span className="clock-value">{formatMs(ms)}</span>
     </p>
   )
 }

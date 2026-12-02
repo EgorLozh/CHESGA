@@ -2,12 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AbilityAIPlayer,
   AbilityChessRules,
-  chessEvaluator,
-  chessRules,
   CLOCK_MS,
   GameSession,
   HumanPlayer,
-  SearchAIPlayer,
   type AbilityChessState,
   type AIDifficulty,
   type PlayerAction,
@@ -22,18 +19,32 @@ import {
   type AbilityId,
 } from '@/core/rules/ability'
 import type { OverlayKind } from '@/core/rules/ability'
-import type { ChessMove, ChessState, PieceType, Square } from '@/core/rules/chess'
+import type { PieceType, Square } from '@/core/rules/chess'
 import { pieceColor } from '@/core/rules/chess'
 import { AbilityHand } from './AbilityHand'
 import { ActivationBanner } from './ActivationBanner'
 import { Board } from './Board'
-import type { SquareFx, SquareOverlay } from './Board'
+import type { PieceTravel, SquareFx, SquareOverlay } from './Board'
 import { DeckBuilder } from './DeckBuilder'
 import { EnergyMeter } from './EnergyMeter'
 import { GameClock } from './GameClock'
 import './GameScreen.css'
 
-type PlayMode = 'ability' | 'classic'
+type OpponentKind = 'computer' | 'human'
+type TimeControlId = (typeof TIME_CONTROLS)[number]['id']
+type Side = 'w' | 'b'
+
+const TIME_CONTROLS = [
+  { id: 'none', label: 'Без ограничения', ms: null },
+  { id: '1', label: '1 минута', ms: 60_000 },
+  { id: '3', label: '3 минуты', ms: 3 * 60_000 },
+  { id: '5', label: '5 минут', ms: CLOCK_MS },
+  { id: '10', label: '10 минут', ms: 10 * 60_000 },
+] as const
+
+function timeControl(id: TimeControlId) {
+  return TIME_CONTROLS.find((item) => item.id === id) ?? TIME_CONTROLS[3]
+}
 
 function abilityStatusLabel(
   snap: SessionSnapshot<AbilityChessState, PlayerAction>,
@@ -62,22 +73,6 @@ function abilityStatusLabel(
   return 'Ход противника'
 }
 
-function classicStatusLabel(snap: SessionSnapshot<ChessState, ChessMove>): string {
-  const { status, sideToMove } = snap
-  if (status.kind === 'won') {
-    const you = status.winner === 'w'
-    const winner = you ? 'вы победили' : 'победил противник'
-    return status.reason === 'checkmate' ? `Мат — ${winner}` : winner
-  }
-  if (status.kind === 'draw') {
-    if (status.reason === 'stalemate') return 'Ничья — пат'
-    return 'Ничья'
-  }
-  const side = sideToMove === 'w' ? 'Ваш ход' : 'Ход противника'
-  if (status.reason === 'check') return `${side} — шах`
-  return side
-}
-
 function overlaysFrom(state: AbilityChessState): SquareOverlay[] {
   const out: SquareOverlay[] = []
   for (const key of Object.keys(state.effectsBySquare)) {
@@ -93,72 +88,183 @@ function overlaysFrom(state: AbilityChessState): SquareOverlay[] {
   return out
 }
 
+function useMatchClock(
+  limitMs: number | null,
+  side: Side | null,
+  onExpire: (side: Side) => void,
+): { w: number; b: number } | null {
+  const budgetRef = useRef<{ w: number; b: number } | null>(
+    limitMs == null ? null : { w: limitMs, b: limitMs },
+  )
+  const runRef = useRef<{ side: Side; at: number } | null>(null)
+  const [clocks, setClocks] = useState(budgetRef.current)
+  const onExpireRef = useRef(onExpire)
+  const expiredRef = useRef(false)
+  onExpireRef.current = onExpire
+
+  useEffect(() => {
+    const budget = budgetRef.current
+    if (limitMs == null || !budget || expiredRef.current) return
+
+    const prev = runRef.current
+    if (prev) {
+      budget[prev.side] = Math.max(0, budget[prev.side] - (performance.now() - prev.at))
+      if (budget[prev.side] === 0) {
+        expiredRef.current = true
+        runRef.current = null
+        setClocks({ ...budget })
+        onExpireRef.current(prev.side)
+        return
+      }
+    }
+
+    if (side == null) {
+      runRef.current = null
+      setClocks({ ...budget })
+      return
+    }
+
+    runRef.current = { side, at: performance.now() }
+    const tick = () => {
+      const run = runRef.current
+      if (!run || expiredRef.current) return
+      const left = Math.max(0, budget[run.side] - (performance.now() - run.at))
+      setClocks({ ...budget, [run.side]: left })
+      if (left === 0) {
+        expiredRef.current = true
+        budget[run.side] = 0
+        runRef.current = null
+        onExpireRef.current(run.side)
+      }
+    }
+    const id = window.setInterval(tick, 200)
+    return () => window.clearInterval(id)
+  }, [limitMs, side])
+
+  return clocks
+}
+
 export function GameScreen() {
-  const [mode, setMode] = useState<PlayMode>('ability')
+  const [opponent, setOpponent] = useState<OpponentKind>('computer')
   const [difficulty, setDifficulty] = useState<AIDifficulty>('medium')
+  const [timeId, setTimeId] = useState<TimeControlId>('5')
   const [deck, setDeck] = useState<AbilityId[]>([])
   const [battle, setBattle] = useState(0)
   const [armed, setArmed] = useState(false)
+  const control = timeControl(timeId)
+  const versusComputer = opponent === 'computer'
 
   return (
-    <div className="game-screen">
+    <div className={`game-screen ${armed ? 'is-battle' : ''}`}>
       <header className="game-hero">
         <img className="game-logo" src="/assets/logo.png" alt="CHESGA — шахматная игра" />
       </header>
-      {mode === 'ability' ? (
-        armed ? (
-          <AbilityMatch
-            key={battle}
-            deck={deck}
-            difficulty={difficulty}
-            onDifficulty={setDifficulty}
-            mode={mode}
-            onMode={setMode}
-            onNewGame={() => setArmed(false)}
-          />
-        ) : (
-          <main className="game-main">
-            <DeckBuilder
-              chosen={deck}
-              onChange={setDeck}
-              onStart={() => {
-                setBattle((n) => n + 1)
-                setArmed(true)
-              }}
-            />
-            <aside className="game-panel">
-              <ModeField mode={mode} onMode={setMode} />
-              <p className="hint">
-                Соберите боевую колоду. В бою в руке четыре карты, сыгранная уходит в конец круга.
-              </p>
-            </aside>
-          </main>
-        )
-      ) : (
-        <ClassicGame
+      {armed ? (
+        <AbilityMatch
+          key={battle}
+          deck={deck}
           difficulty={difficulty}
           onDifficulty={setDifficulty}
-          mode={mode}
-          onMode={setMode}
+          timeLimitMs={control.ms}
+          timeLabel={control.label}
+          onNewGame={() => setArmed(false)}
         />
+      ) : (
+        <main className="game-main">
+          <DeckBuilder
+            chosen={deck}
+            onChange={setDeck}
+            canStart={versusComputer}
+            startLabel={versusComputer ? 'В бой' : 'Пока недоступно'}
+            onStart={() => {
+              if (!versusComputer) return
+              setBattle((n) => n + 1)
+              setArmed(true)
+            }}
+          />
+          <aside className="game-panel">
+            <OpponentField opponent={opponent} onOpponent={setOpponent} />
+            {versusComputer ? (
+              <DifficultyField difficulty={difficulty} onDifficulty={setDifficulty} />
+            ) : (
+              <p className="hint">Игра с человеком появится позже.</p>
+            )}
+            <TimeField timeId={timeId} onTime={setTimeId} />
+            <p className="hint">
+              Соберите боевую колоду. В бою в руке четыре карты, сыгранная уходит в конец круга.
+              {control.ms == null
+                ? ' Время партии не ограничено.'
+                : ' У каждой стороны свои часы: они идут на её ходу, ноль — поражение.'}
+            </p>
+          </aside>
+        </main>
       )}
     </div>
   )
 }
 
-function ModeField({
-  mode,
-  onMode,
+function OpponentField({
+  opponent,
+  onOpponent,
 }: {
-  mode: PlayMode
-  onMode: (m: PlayMode) => void
+  opponent: OpponentKind
+  onOpponent: (opponent: OpponentKind) => void
 }) {
   return (
     <label className="field">
-      <span>Режим</span>
-      <select value={mode} onChange={(e) => onMode(e.target.value as PlayMode)}>
-        <option value="ability">Способности</option>
-        <option value="classic">Классика</option>
+      <span>Противник</span>
+      <select
+        value={opponent}
+        onChange={(e) => onOpponent(e.target.value as OpponentKind)}
+      >
+        <option value="computer">Компьютер</option>
+        <option value="human">Человек</option>
+      </select>
+    </label>
+  )
+}
+
+function DifficultyField({
+  difficulty,
+  onDifficulty,
+}: {
+  difficulty: AIDifficulty
+  onDifficulty: (difficulty: AIDifficulty) => void
+}) {
+  return (
+    <label className="field">
+      <span>Сложность</span>
+      <select
+        value={difficulty}
+        onChange={(e) => onDifficulty(e.target.value as AIDifficulty)}
+      >
+        <option value="easy">Легко</option>
+        <option value="medium">Средне</option>
+        <option value="hard">Сложно</option>
+      </select>
+    </label>
+  )
+}
+
+function TimeField({
+  timeId,
+  onTime,
+}: {
+  timeId: TimeControlId
+  onTime: (id: TimeControlId) => void
+}) {
+  return (
+    <label className="field">
+      <span>Время на игрока</span>
+      <select
+        value={timeId}
+        onChange={(e) => onTime(e.target.value as TimeControlId)}
+      >
+        {TIME_CONTROLS.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.label}
+          </option>
+        ))}
       </select>
     </label>
   )
@@ -168,15 +274,15 @@ function AbilityMatch({
   deck,
   difficulty,
   onDifficulty,
-  mode,
-  onMode,
+  timeLimitMs,
+  timeLabel,
   onNewGame,
 }: {
   deck: AbilityId[]
   difficulty: AIDifficulty
   onDifficulty: (d: AIDifficulty) => void
-  mode: PlayMode
-  onMode: (m: PlayMode) => void
+  timeLimitMs: number | null
+  timeLabel: string
   onNewGame: () => void
 }) {
   const rulesRef = useRef<AbilityChessRules | null>(null)
@@ -208,10 +314,17 @@ function AbilityMatch({
     types: PieceType[]
   } | null>(null)
   const [thinking, setThinking] = useState(false)
-  const [clockMs, setClockMs] = useState(CLOCK_MS)
   const [fx, setFx] = useState<SquareFx[]>([])
+  const [travels, setTravels] = useState<PieceTravel[]>([])
   const fxSeq = useRef(0)
   const pendingRef = useRef(snapshot?.state.pending ?? null)
+
+  const onExpire = useCallback((side: Side) => {
+    const session = sessionRef.current
+    if (!session) return
+    if (session.getSnapshot().status.kind !== 'playing') return
+    session.forfeit(side, 'timeout')
+  }, [])
 
   useEffect(() => {
     const rules = rulesRef.current
@@ -248,6 +361,12 @@ function AbilityMatch({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const playing = snapshot?.status.kind === 'playing'
+  const pending = snapshot?.state.pending ?? null
+  const turnSide: Side | null =
+    playing && snapshot ? (snapshot.sideToMove === 'b' ? 'b' : 'w') : null
+  const clocks = useMatchClock(timeLimitMs, pending ? null : turnSide, onExpire)
+
   useEffect(() => {
     const prev = pendingRef.current
     const next = snapshot?.state.pending ?? null
@@ -255,10 +374,20 @@ function AbilityMatch({
     if (next !== null || !prev) return
     if (prev.abilityId === 'leap') {
       const from = prev.squares[0]
-      if (from === undefined) return
-      const id = fxSeq.current + 1
-      fxSeq.current = id
-      setFx((list) => [...list, { id, square: from, kind: 'leap' }])
+      const to = prev.squares[1]
+      const bursts: SquareFx[] = []
+      if (from !== undefined) {
+        const id = fxSeq.current + 1
+        fxSeq.current = id
+        bursts.push({ id, square: from, kind: 'leap' })
+      }
+      if (to !== undefined) {
+        const id = fxSeq.current + 1
+        fxSeq.current = id
+        bursts.push({ id, square: to, kind: 'leap-land' })
+      }
+      if (bursts.length === 0) return
+      setFx((list) => [...list, ...bursts])
       return
     }
     if (prev.abilityId !== 'swap') return
@@ -268,11 +397,20 @@ function AbilityMatch({
     const id = fxSeq.current + 1
     fxSeq.current = id
     setFx((list) => [...list, { id, square: from, to, kind: 'swap' }])
+    const pieceFrom = snapshot?.state.chess.board[from]
+    const pieceTo = snapshot?.state.chess.board[to]
+    if (pieceFrom && pieceFrom === pieceTo) {
+      const a = fxSeq.current + 1
+      const b = a + 1
+      fxSeq.current = b
+      setTravels([
+        { id: a, from, to },
+        { id: b, from: to, to: from },
+      ])
+    }
   }, [snapshot])
 
   const humanTurn = snapshot?.activePlayerId === 'human'
-  const playing = snapshot?.status.kind === 'playing'
-  const pending = snapshot?.state.pending ?? null
   const humanCanCancel = Boolean(
     pending &&
       humanTurn &&
@@ -280,20 +418,6 @@ function AbilityMatch({
         (a) => a.kind === 'ability' && a.abilityId === 'cancel',
       ),
   )
-
-  useEffect(() => {
-    if (!humanTurn || !playing || pending) return
-    const id = window.setInterval(() => {
-      setClockMs((ms) => Math.max(0, ms - 200))
-    }, 200)
-    return () => window.clearInterval(id)
-  }, [humanTurn, playing, pending])
-
-  useEffect(() => {
-    if (clockMs <= 0 && playing) {
-      sessionRef.current?.forfeit('w', 'timeout')
-    }
-  }, [clockMs, playing])
 
   useEffect(() => {
     if (!pending || !humanTurn || humanCanCancel) return
@@ -522,7 +646,7 @@ function AbilityMatch({
       : 'w'
 
   return (
-    <main className="game-main">
+    <main className="game-main is-match">
       <div className="game-stage">
         <div className="board-wrap">
           <Board
@@ -547,6 +671,7 @@ function AbilityMatch({
             abilityTargets={humanTurn || pending ? abilityTargets : []}
             fx={fx}
             onFxDone={(id) => setFx((list) => list.filter((burst) => burst.id !== id))}
+            travels={travels}
           />
           {announced && pending && (
             <ActivationBanner
@@ -573,199 +698,37 @@ function AbilityMatch({
       </div>
 
       <aside className="game-panel">
-        <p className={`game-status ${thinking ? 'is-thinking' : ''}`}>
-          {thinking ? 'Компьютер думает…' : label}
-        </p>
-        <GameClock remainingMs={clockMs} />
-        <EnergyMeter white={snapshot.state.energy.w} black={snapshot.state.energy.b} />
-
-        <ModeField mode={mode} onMode={onMode} />
-
-        <label className="field">
-          <span>Сложность</span>
-          <select
-            value={difficulty}
-            onChange={(e) => {
-              const value = e.target.value as AIDifficulty
+        <div className="match-hud">
+          <p className={`game-status ${thinking ? 'is-thinking' : ''}`} aria-live="polite">
+            {thinking ? 'Компьютер думает…' : label}
+          </p>
+          <GameClock
+            whiteMs={timeLimitMs == null ? null : (clocks?.w ?? timeLimitMs)}
+            blackMs={timeLimitMs == null ? null : (clocks?.b ?? timeLimitMs)}
+            active={turnSide}
+          />
+        </div>
+        <div className="match-rest">
+          <EnergyMeter white={snapshot.state.energy.w} black={snapshot.state.energy.b} />
+          <DifficultyField
+            difficulty={difficulty}
+            onDifficulty={(value) => {
               onDifficulty(value)
               aiRef.current.setDifficulty(value)
             }}
-          >
-            <option value="easy">Легко</option>
-            <option value="medium">Средне</option>
-            <option value="hard">Сложно</option>
-          </select>
-        </label>
-
-        <p className="hint">
-          Карты тратят энергию. Сыгранная карта уходит в конец колоды. Отмена — единственная
-          карта чужого хода. Побеждает тот, кто заберёт короля.
-        </p>
-
-        <button type="button" className="btn-primary" onClick={onNewGame}>
-          Новая партия
-        </button>
-      </aside>
-    </main>
-  )
-}
-
-function ClassicGame({
-  difficulty,
-  onDifficulty,
-  mode,
-  onMode,
-}: {
-  difficulty: AIDifficulty
-  onDifficulty: (d: AIDifficulty) => void
-  mode: PlayMode
-  onMode: (m: PlayMode) => void
-}) {
-  const humanRef = useRef(new HumanPlayer<ChessState, ChessMove>('human'))
-  const aiRef = useRef(new SearchAIPlayer(chessRules, chessEvaluator, difficulty, 'ai'))
-  const sessionRef = useRef<GameSession<ChessState, ChessMove> | null>(null)
-
-  const [snapshot, setSnapshot] = useState<SessionSnapshot<ChessState, ChessMove> | null>(
-    null,
-  )
-  const [selected, setSelected] = useState<Square | null>(null)
-  const [pendingPromotion, setPendingPromotion] = useState<{
-    from: Square
-    to: Square
-  } | null>(null)
-  const [thinking, setThinking] = useState(false)
-
-  useEffect(() => {
-    const human = humanRef.current
-    const ai = aiRef.current
-    ai.setDifficulty(difficulty)
-    const session = new GameSession<ChessState, ChessMove>({
-      rules: chessRules,
-      players: { w: human, b: ai },
-    })
-    sessionRef.current = session
-    const unsub = session.subscribe((snap) => {
-      setSnapshot(snap)
-      setThinking(snap.activePlayerId === 'ai' && snap.status.kind === 'playing')
-      if (snap.sideToMove === 'w') {
-        setSelected(null)
-        setPendingPromotion(null)
-      }
-    })
-    void session.start()
-    return () => {
-      unsub()
-      session.stop()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const humanTurn = snapshot?.activePlayerId === 'human'
-
-  const trySubmit = useCallback((move: ChessMove) => {
-    const human = humanRef.current
-    if (!human.isWaiting) return
-    const ok = human.submitMove(move)
-    if (ok) {
-      setSelected(null)
-      setPendingPromotion(null)
-    }
-  }, [])
-
-  const onSquareClick = useCallback(
-    (sq: Square) => {
-      if (!snapshot || !humanTurn || pendingPromotion) return
-      const { state, legalMoves } = snapshot
-      const piece = state.board[sq]
-
-      if (selected !== null) {
-        const candidates = legalMoves.filter((m) => m.from === selected && m.to === sq)
-        if (candidates.length > 0) {
-          const needsPromo = candidates.some((m) => m.promotion)
-          if (needsPromo) {
-            setPendingPromotion({ from: selected, to: sq })
-            return
-          }
-          trySubmit(candidates[0])
-          return
-        }
-      }
-
-      if (piece && pieceColor(piece) === 'w') setSelected(sq)
-      else setSelected(null)
-    },
-    [snapshot, humanTurn, selected, pendingPromotion, trySubmit],
-  )
-
-  const onPromote = useCallback(
-    (promo: PieceType) => {
-      if (!pendingPromotion || !snapshot) return
-      const move = snapshot.legalMoves.find(
-        (m) =>
-          m.from === pendingPromotion.from &&
-          m.to === pendingPromotion.to &&
-          m.promotion === promo,
-      )
-      if (move) trySubmit(move)
-    },
-    [pendingPromotion, snapshot, trySubmit],
-  )
-
-  const restart = () => {
-    const session = sessionRef.current
-    if (!session) return
-    aiRef.current.setDifficulty(difficulty)
-    setSelected(null)
-    setPendingPromotion(null)
-    session.reset({
-      w: humanRef.current,
-      b: aiRef.current,
-    })
-  }
-
-  const label = snapshot ? classicStatusLabel(snapshot) : 'Загрузка…'
-  if (!snapshot) return null
-
-  return (
-    <main className="game-main">
-      <Board
-        state={snapshot.state}
-        legalMoves={humanTurn ? snapshot.legalMoves : []}
-        selected={selected}
-        interactive={humanTurn && !pendingPromotion}
-        onSquareClick={onSquareClick}
-        pendingPromotion={pendingPromotion}
-        onPromote={onPromote}
-      />
-
-      <aside className="game-panel">
-        <p className={`game-status ${thinking ? 'is-thinking' : ''}`}>
-          {thinking ? 'Компьютер думает…' : label}
-        </p>
-
-        <ModeField mode={mode} onMode={onMode} />
-
-        <label className="field">
-          <span>Сложность</span>
-          <select
-            value={difficulty}
-            onChange={(e) => {
-              const value = e.target.value as AIDifficulty
-              onDifficulty(value)
-              aiRef.current.setDifficulty(value)
-            }}
-          >
-            <option value="easy">Легко</option>
-            <option value="medium">Средне</option>
-            <option value="hard">Сложно</option>
-          </select>
-        </label>
-
-        <p className="hint">Вы играете белыми. Нажмите фигуру, затем клетку.</p>
-
-        <button type="button" className="btn-primary" onClick={restart}>
-          Новая партия
-        </button>
+          />
+          <p className="hint">
+            {timeLimitMs == null
+              ? 'Контроль времени: без ограничения.'
+              : `Контроль времени: ${timeLabel.toLowerCase()} на каждого.`}
+            {' '}
+            Карты тратят энергию. Сыгранная карта уходит в конец колоды. Побеждает тот, кто
+            заберёт короля.
+          </p>
+          <button type="button" className="btn-primary" onClick={onNewGame}>
+            Новая партия
+          </button>
+        </div>
       </aside>
     </main>
   )
