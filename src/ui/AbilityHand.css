@@ -117,6 +117,104 @@
   transform: none;
 }
 
+/* Played card leaves the hand face-up, flips to the back and back to the face. */
+.card-fly {
+  position: fixed;
+  left: var(--x0);
+  top: var(--y0);
+  z-index: 8;
+  width: var(--w);
+  aspect-ratio: 1086 / 1448;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(1);
+  animation: card-fly-move 0.7s ease-out forwards;
+}
+
+.card-fly-scene {
+  width: 100%;
+  height: 100%;
+  perspective: 900px;
+}
+
+.card-fly-spin {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: card-fly-flip 0.7s linear forwards;
+}
+
+.card-fly-face,
+.card-fly-back {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.card-fly-back {
+  transform: rotateY(180deg);
+}
+
+.card-fly-face img,
+.card-fly-back img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.card-fly-art {
+  object-fit: cover;
+}
+
+.card-fly-frame,
+.card-fly-back img {
+  object-fit: fill;
+}
+
+@keyframes card-fly-move {
+  to {
+    left: var(--x1);
+    top: var(--y1);
+    transform: translate(-50%, -50%) scale(1.8);
+  }
+}
+
+@keyframes card-fly-flip {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+/* Part 6/295.png: 9×64 by 9×64. Row 2 (index 1) is purple. Play 9 drawn frames.
+   Covers the board, under the card. */
+.card-fly-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  image-rendering: pixelated;
+  background-repeat: no-repeat;
+  --cols: 9;
+  --rows: 9;
+  --frames: 9;
+  --row: 1;
+  background-image: url('/assets/fx/card-out.png');
+  background-size: calc(var(--cols) * 100%) calc(var(--rows) * 100%);
+  background-position: 0% calc(var(--row) * 100% / (var(--rows) - 1));
+  animation: card-fly-fx 0.4s steps(9) forwards;
+}
+
+@keyframes card-fly-fx {
+  to {
+    background-position-x: calc(var(--frames) / (var(--cols) - 1) * 100%);
+    background-position-y: calc(var(--row) * 100% / (var(--rows) - 1));
+  }
+}
+
 .activation-actions {
   display: flex;
   gap: 8px;

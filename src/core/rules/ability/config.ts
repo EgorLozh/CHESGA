@@ -86,6 +86,7 @@ export const FIREBALL_TURNS = 2
 export const DOOM_TURNS = 2
 export const WEREWOLF_TURNS = 1
 
+/** Card fly (0.7s) plus the burst under it (0.4s). The card leaves when that ends. */
 export const REVEAL_MS = 1200
 
 /** Default time each side has on the clock (ms). Five minutes. */

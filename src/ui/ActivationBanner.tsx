@@ -1,5 +1,4 @@
 import type { AbilityPlugin } from '@/core/rules/ability'
-import { CardView } from './CardView'
 
 export function ActivationBanner({
   plugin,
@@ -19,7 +18,6 @@ export function ActivationBanner({
         <br />
         {plugin.view.title}
       </p>
-      <CardView plugin={plugin} />
       {canSkip && (
         <div className="activation-actions">
           <button type="button" className="btn-primary" onClick={onSkip}>

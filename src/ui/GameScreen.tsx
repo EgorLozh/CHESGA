@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AbilityAIPlayer,
   AbilityChessRules,
@@ -23,6 +23,7 @@ import type { PieceType, Square } from '@/core/rules/chess'
 import { pieceColor } from '@/core/rules/chess'
 import { AbilityHand } from './AbilityHand'
 import { ActivationBanner } from './ActivationBanner'
+import { CardFly, type CardFlyState } from './CardFly'
 import { Board } from './Board'
 import type { PieceTravel, SquareFx, SquareOverlay } from './Board'
 import { DeckBuilder } from './DeckBuilder'
@@ -316,7 +317,10 @@ function AbilityMatch({
   const [thinking, setThinking] = useState(false)
   const [fx, setFx] = useState<SquareFx[]>([])
   const [travels, setTravels] = useState<PieceTravel[]>([])
+  const [cardFly, setCardFly] = useState<CardFlyState | null>(null)
   const fxSeq = useRef(0)
+  const boardRef = useRef<HTMLDivElement>(null)
+  const flyOrigin = useRef<{ x: number; y: number; w: number } | null>(null)
   const pendingRef = useRef(snapshot?.state.pending ?? null)
 
   const onExpire = useCallback((side: Side) => {
@@ -367,10 +371,27 @@ function AbilityMatch({
     playing && snapshot ? (snapshot.sideToMove === 'b' ? 'b' : 'w') : null
   const clocks = useMatchClock(timeLimitMs, pending ? null : turnSide, onExpire)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const prev = pendingRef.current
     const next = snapshot?.state.pending ?? null
     pendingRef.current = next
+    if (next && next !== prev) {
+      const board = boardRef.current?.getBoundingClientRect()
+      const to = board
+        ? { x: board.left + board.width / 2, y: board.top + board.height / 2 }
+        : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+      const origin = flyOrigin.current
+      flyOrigin.current = null
+      const from = origin ?? {
+        x: to.x,
+        y: board ? board.top - 28 : 36,
+        w: board ? Math.min(118, board.width * 0.22) : 100,
+      }
+      const id = fxSeq.current + 1
+      fxSeq.current = id
+      setCardFly({ id, abilityId: next.abilityId, phase: 'fly', from, to })
+    }
+    if (!next) setCardFly(null)
     if (next !== null || !prev) return
     if (prev.abilityId === 'leap') {
       const from = prev.squares[0]
@@ -470,7 +491,21 @@ function AbilityMatch({
   const trySubmit = useCallback((action: PlayerAction) => {
     const human = humanRef.current
     if (!human.isWaiting) return
+    if (action.kind === 'ability') {
+      const el = document.querySelector(
+        `.ability-hand [data-ability-id="${action.abilityId}"] .card-art-wrap`,
+      )
+      if (el) {
+        const rect = el.getBoundingClientRect()
+        flyOrigin.current = {
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2,
+          w: rect.width,
+        }
+      }
+    }
     const ok = human.submitMove(action)
+    if (!ok) flyOrigin.current = null
     if (ok) {
       setSelected(null)
       setPendingPromotion(null)
@@ -648,7 +683,7 @@ function AbilityMatch({
   return (
     <main className="game-main is-match">
       <div className="game-stage">
-        <div className="board-wrap">
+        <div className="board-wrap" ref={boardRef}>
           <Board
             state={snapshot.state.chess}
             legalMoves={humanTurn && !selectedAbility && !pending ? chessMoves : []}
@@ -673,7 +708,18 @@ function AbilityMatch({
             onFxDone={(id) => setFx((list) => list.filter((burst) => burst.id !== id))}
             travels={travels}
           />
-          {announced && pending && (
+          {cardFly && (
+            <CardFly
+              fly={cardFly}
+              onArrived={() =>
+                setCardFly((current) =>
+                  current && current.phase === 'fly' ? { ...current, phase: 'burst' } : current,
+                )
+              }
+              onBurstDone={() => setCardFly(null)}
+            />
+          )}
+          {announced && pending && !cardFly && humanCanCancel && (
             <ActivationBanner
               plugin={announced}
               who={pending.side === 'w' ? 'Вы' : 'Противник'}

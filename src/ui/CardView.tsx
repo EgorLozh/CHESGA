@@ -45,6 +45,7 @@ export function CardView({
       ]
         .filter(Boolean)
         .join(' ')}
+      data-ability-id={plugin.id}
       style={{ ['--rot' as string]: `${angle}deg` }}
       aria-disabled={disabled}
       aria-pressed={selected}
