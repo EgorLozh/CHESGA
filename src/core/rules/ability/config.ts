@@ -1,7 +1,7 @@
 import type { PieceType } from '../chess/types'
 import type { AbilityId } from './types'
 
-export const ENERGY_PER_MOVE = 2
+export const ENERGY_PER_MOVE = 1
 export const ENERGY_CAP = 10
 export const STARTING_ENERGY = 3
 
@@ -30,6 +30,14 @@ export const ABILITY_COSTS: Record<string, number> = {
   leap: 3,
   silence: 4,
   cancel: 2,
+  link: 4,
+  heal: 2,
+  lure: 3,
+  werewolf: 5,
+  curse: 4,
+  fireball: 6,
+  ghost: 4,
+  sage: 3,
 }
 
 export const ALL_ABILITY_IDS: AbilityId[] = [
@@ -47,6 +55,14 @@ export const ALL_ABILITY_IDS: AbilityId[] = [
   'leap',
   'silence',
   'cancel',
+  'link',
+  'heal',
+  'lure',
+  'werewolf',
+  'curse',
+  'fireball',
+  'ghost',
+  'sage',
 ]
 
 /** Stable opening deck so the first hand contains armor and freeze. */
@@ -57,16 +73,18 @@ export const DEFAULT_BATTLE_DECK: AbilityId[] = [
   'destruction',
   'shield',
   'teleport',
-  'leap',
-  'swap',
 ]
 
 export const HAND_SIZE = 4
-export const DECK_MAX = 8
+export const DECK_MAX = 6
 
 export const FREEZE_TURNS = 1
 export const ARMOR_TURNS = 3
 export const CLONE_ROUNDS = 2
+export const FIREBALL_TURNS = 2
+/** Two because the capture turn still ticks the doomed piece's owner. */
+export const DOOM_TURNS = 2
+export const WEREWOLF_TURNS = 1
 
 export const REVEAL_MS = 1200
 

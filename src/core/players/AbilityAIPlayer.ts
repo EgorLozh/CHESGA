@@ -152,7 +152,7 @@ export class AbilityAIPlayer implements Player<AbilityChessState, PlayerAction> 
     const asWhite: AbilityChessState = {
       ...state,
       chess: { ...state.chess, turn: 'w' },
-      doubleMove: null,
+      forcedMove: null,
     }
     const attackers = new Set(
       this.rules

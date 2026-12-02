@@ -1,6 +1,7 @@
 export { ChessRules, chessRules } from './ChessRules'
 export { parseFen, START_FEN } from './fen'
 export {
+  addMovesAsType,
   applyMove,
   cloneChessState,
   generateLegalMoves,

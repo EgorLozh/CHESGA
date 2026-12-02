@@ -1,10 +1,17 @@
 import { createAbilityPlugins } from './abilities/plugins'
 import { armorHandler } from './effects/armor'
 import { cloneHandler } from './effects/clone'
+import { curseHandler } from './effects/curse'
+import { doomedHandler } from './effects/doomed'
+import { fireballHandler } from './effects/fireball'
 import { freezeHandler } from './effects/freeze'
+import { ghostHandler } from './effects/ghost'
+import { linkHandler } from './effects/link'
+import { sageHandler } from './effects/sage'
 import { shieldHandler } from './effects/shield'
 import { trapHandler } from './effects/trap'
 import { wallHandler } from './effects/wall'
+import { werewolfHandler } from './effects/werewolf'
 import type { AbilityId, AbilityPlugin, EffectHandler } from './types'
 
 export class AbilityCatalog {
@@ -49,6 +56,13 @@ export function createDefaultCatalog(): AbilityCatalog {
     wallHandler,
     trapHandler,
     cloneHandler,
+    linkHandler,
+    werewolfHandler,
+    curseHandler,
+    doomedHandler,
+    fireballHandler,
+    ghostHandler,
+    sageHandler,
   ]
   return new AbilityCatalog(createAbilityPlugins(handlers), handlers)
 }

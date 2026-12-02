@@ -6,6 +6,8 @@ export const freezeHandler: EffectHandler = {
   typeId: FREEZE_TYPE,
   view: { overlay: 'freeze' },
   stack: 'refresh',
+  polarity: 'debuff',
+  dispellable: true,
   filterMoves(_from, effects, moves) {
     if (effects.some((e) => e.typeId === FREEZE_TYPE)) return []
     return moves

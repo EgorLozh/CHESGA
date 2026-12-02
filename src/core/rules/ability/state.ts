@@ -23,13 +23,21 @@ export function cloneAbilityState(state: AbilityChessState): AbilityChessState {
     ring: { w: [...state.ring.w], b: [...state.ring.b] },
     effectsBySquare,
     pending: state.pending
-      ? { ...state.pending, squares: [...state.pending.squares] }
+      ? {
+          ...state.pending,
+          squares: [...state.pending.squares],
+        }
       : null,
     cancelled: state.cancelled
-      ? { ...state.cancelled, squares: [...state.cancelled.squares] }
+      ? {
+          ...state.cancelled,
+          squares: [...state.cancelled.squares],
+        }
       : null,
     silence: { ...state.silence },
-    doubleMove: state.doubleMove ? { ...state.doubleMove } : null,
+    forcedMove: state.forcedMove
+      ? { ...state.forcedMove }
+      : null,
   }
 }
 
@@ -89,6 +97,62 @@ export function removeEffectsOfType(
   return next
 }
 
+export function removeDispellable(
+  state: AbilityChessState,
+  sq: Square,
+  handlers: EffectHandler[],
+): AbilityChessState {
+  const dispellable = new Set(
+    handlers.filter((h) => h.dispellable).map((h) => h.typeId),
+  )
+  const next = cloneAbilityState(state)
+  const current = next.effectsBySquare[sq] ?? []
+  const kept = current.filter((e) => !dispellable.has(e.typeId))
+  if (kept.length === 0) delete next.effectsBySquare[sq]
+  else next.effectsBySquare[sq] = kept
+  return next
+}
+
+export function hasDispellable(
+  state: AbilityChessState,
+  sq: Square,
+  handlers: EffectHandler[],
+): boolean {
+  const dispellable = new Set(
+    handlers.filter((h) => h.dispellable).map((h) => h.typeId),
+  )
+  return effectsAt(state, sq).some((e) => dispellable.has(e.typeId))
+}
+
+function retargetPartners(
+  map: AbilityChessState['effectsBySquare'],
+  from: Square,
+  to: Square,
+): AbilityChessState['effectsBySquare'] {
+  const next: AbilityChessState['effectsBySquare'] = {}
+  for (const key of Object.keys(map)) {
+    const sq = Number(key) as Square
+    const list = map[sq]
+    if (!list) continue
+    next[sq] = list.map((e) => {
+      const payload = e.payload
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        'partner' in payload &&
+        (payload as { partner: Square }).partner === from
+      ) {
+        return {
+          ...e,
+          payload: { ...(payload as object), partner: to },
+        }
+      }
+      return e
+    })
+  }
+  return next
+}
+
 export function migrateEffects(
   state: AbilityChessState,
   from: Square,
@@ -96,7 +160,7 @@ export function migrateEffects(
   capturedAt: Square | null,
 ): AbilityChessState {
   const next = cloneAbilityState(state)
-  const map = { ...next.effectsBySquare }
+  let map = { ...next.effectsBySquare }
 
   if (capturedAt !== null && capturedAt !== to) {
     delete map[capturedAt]
@@ -114,9 +178,11 @@ export function migrateEffects(
   if (dest.length > 0) map[to] = dest
   else delete map[to]
 
+  map = retargetPartners(map, from, to)
+
   next.effectsBySquare = map
-  if (next.doubleMove && next.doubleMove.square === from) {
-    next.doubleMove = { ...next.doubleMove, square: to }
+  if (next.forcedMove && next.forcedMove.square === from) {
+    next.forcedMove = { ...next.forcedMove, square: to }
   }
   return next
 }

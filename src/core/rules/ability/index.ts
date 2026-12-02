@@ -32,8 +32,10 @@ export type {
   AnnouncedCard,
   EffectHandler,
   EffectInstance,
+  ForcedMove,
   OverlayKind,
   PlayerAction,
   Specification,
   TargetPayload,
 } from './types'
+export { SHAPESHIFT_TYPES } from './types'

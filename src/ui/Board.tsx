@@ -18,6 +18,12 @@ export interface BoardProps {
   onSquareClick: (sq: Square) => void
   pendingPromotion?: { from: Square; to: Square } | null
   onPromote?: (piece: PieceType) => void
+  piecePicker?: {
+    types: PieceType[]
+    title: string
+    color: 'w' | 'b'
+  } | null
+  onPickPieceType?: (piece: PieceType) => void
   overlays?: SquareOverlay[]
   abilityTargets?: Square[]
 }
@@ -42,6 +48,8 @@ export function Board({
   onSquareClick,
   pendingPromotion,
   onPromote,
+  piecePicker,
+  onPickPieceType,
   overlays = [],
   abilityTargets = [],
 }: BoardProps) {
@@ -95,6 +103,13 @@ export function Board({
         {overlay === 'armor' && <span className="overlay-mark overlay-armor" />}
         {overlay === 'trap' && <span className="overlay-mark overlay-trap" />}
         {overlay === 'clone' && <span className="overlay-mark overlay-clone" />}
+        {overlay === 'link' && <span className="overlay-mark overlay-link" />}
+        {overlay === 'werewolf' && <span className="overlay-mark overlay-werewolf" />}
+        {overlay === 'curse' && <span className="overlay-mark overlay-curse" />}
+        {overlay === 'doomed' && <span className="overlay-mark overlay-doomed" />}
+        {overlay === 'fireball' && <span className="overlay-mark overlay-fireball" />}
+        {overlay === 'ghost' && <span className="overlay-mark overlay-ghost" />}
+        {overlay === 'sage' && <span className="overlay-mark overlay-sage" />}
         {piece && (
           <img
             className="board-piece"
@@ -130,6 +145,26 @@ export function Board({
                     type="button"
                     className="promo-btn"
                     onClick={() => onPromote(t)}
+                  >
+                    <img src={pieceSrc(piece)} alt={t} />
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+        {piecePicker && onPickPieceType && (
+          <div className="promo-overlay" role="dialog" aria-label={piecePicker.title}>
+            <p className="promo-title">{piecePicker.title}</p>
+            <div className="promo-choices">
+              {piecePicker.types.map((t) => {
+                const piece = `${piecePicker.color}${t}` as const
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    className="promo-btn"
+                    onClick={() => onPickPieceType(t)}
                   >
                     <img src={pieceSrc(piece)} alt={t} />
                   </button>

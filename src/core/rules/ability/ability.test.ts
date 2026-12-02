@@ -4,6 +4,7 @@ import { algebraicToSquare, squareToAlgebraic } from '../chess/types'
 import { AbilityChessRules } from './AbilityChessRules'
 import { createDefaultCatalog } from './catalog'
 import {
+  ENERGY_BY_CAPTURE,
   ENERGY_PER_MOVE,
   FREEZE_TURNS,
   STARTING_ENERGY,
@@ -11,10 +12,16 @@ import {
 import { handIds } from './deck'
 import { ARMOR_TYPE } from './effects/armor'
 import { CLONE_TYPE } from './effects/clone'
+import { DOOM_TYPE } from './effects/doomed'
+import { FIREBALL_TYPE } from './effects/fireball'
 import { FREEZE_TYPE } from './effects/freeze'
+import { GHOST_TYPE } from './effects/ghost'
+import { LINK_TYPE } from './effects/link'
+import { SAGE_TYPE } from './effects/sage'
 import { SHIELD_TYPE } from './effects/shield'
 import { TRAP_TYPE } from './effects/trap'
 import { WALL_TYPE } from './effects/wall'
+import { WEREWOLF_TYPE } from './effects/werewolf'
 import { effectsAt, hasEffectType } from './state'
 import type { AbilityChessState, AbilityId, AbilityPlugin, PlayerAction } from './types'
 
@@ -380,5 +387,318 @@ describe('plugin registry', () => {
     after = custom.apply(after, { kind: 'pass' })
     expect(after.chess.turn).toBe('w')
     expect(after.energy.w).toBe(STARTING_ENERGY)
+  })
+})
+
+describe('link', () => {
+  it('kills the partner when one linked piece is captured', () => {
+    const a7 = algebraicToSquare('a7')
+    const b7 = algebraicToSquare('b7')
+    let s = fromFen('4k3/pp6/8/8/8/8/8/R3K3 w - - 0 1', {
+      ring: { w: ['link'], b: [] },
+    })
+    s = commit(s, {
+      kind: 'ability',
+      abilityId: 'link',
+      target: { squares: [a7, b7] },
+    })
+    expect(hasEffectType(s, a7, LINK_TYPE)).toBe(true)
+    expect(hasEffectType(s, b7, LINK_TYPE)).toBe(true)
+    const after = rules.apply(s, chessTo(s, 'a1', 'a7'))
+    expect(after.chess.board[a7]).toBe('wr')
+    expect(after.chess.board[b7]).toBeNull()
+  })
+
+  it('cannot link an armored piece', () => {
+    const a7 = algebraicToSquare('a7')
+    const b7 = algebraicToSquare('b7')
+    const s = fromFen('4k3/pp6/8/8/8/8/8/R3K3 w - - 0 1', {
+      ring: { w: ['link'], b: [] },
+      effectsBySquare: {
+        [a7]: [
+          {
+            typeId: ARMOR_TYPE,
+            migrateWithPiece: true,
+            payload: { owner: 'b', left: 3 },
+          },
+        ],
+      },
+    })
+    const acts = rules
+      .legalAbilityActions(s)
+      .filter((a) => a.kind === 'ability' && a.abilityId === 'link')
+    expect(
+      acts.some(
+        (a) =>
+          a.kind === 'ability' &&
+          a.target.squares.includes(a7) &&
+          a.target.squares.includes(b7),
+      ),
+    ).toBe(false)
+  })
+})
+
+describe('heal', () => {
+  it('clears freeze and leaves armor', () => {
+    const e2 = algebraicToSquare('e2')
+    let s = fromFen('4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', {
+      ring: { w: ['heal'], b: [] },
+      effectsBySquare: {
+        [e2]: [
+          {
+            typeId: FREEZE_TYPE,
+            remainingTurns: 1,
+            migrateWithPiece: true,
+          },
+          {
+            typeId: ARMOR_TYPE,
+            migrateWithPiece: true,
+            payload: { owner: 'w', left: 3 },
+          },
+        ],
+      },
+    })
+    s = commit(s, { kind: 'ability', abilityId: 'heal', target: { squares: [e2] } })
+    expect(hasEffectType(s, e2, FREEZE_TYPE)).toBe(false)
+    expect(hasEffectType(s, e2, ARMOR_TYPE)).toBe(true)
+  })
+
+  it('does not remove a fireball mark on the square', () => {
+    const e2 = algebraicToSquare('e2')
+    let s = fromFen('4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', {
+      ring: { w: ['heal'], b: [] },
+      effectsBySquare: {
+        [e2]: [
+          {
+            typeId: FIREBALL_TYPE,
+            remainingTurns: 2,
+            migrateWithPiece: false,
+            payload: { caster: 'b' },
+          },
+          {
+            typeId: FREEZE_TYPE,
+            remainingTurns: 1,
+            migrateWithPiece: true,
+          },
+        ],
+      },
+    })
+    s = commit(s, { kind: 'ability', abilityId: 'heal', target: { squares: [e2] } })
+    expect(hasEffectType(s, e2, FREEZE_TYPE)).toBe(false)
+    expect(hasEffectType(s, e2, FIREBALL_TYPE)).toBe(true)
+  })
+})
+
+describe('lure', () => {
+  it('shifts an enemy one square and refuses occupied or armored targets', () => {
+    const a7 = algebraicToSquare('a7')
+    const a6 = algebraicToSquare('a6')
+    let s = fromFen('4k3/p7/8/8/8/8/8/4K3 w - - 0 1', {
+      ring: { w: ['lure'], b: [] },
+    })
+    s = commit(s, {
+      kind: 'ability',
+      abilityId: 'lure',
+      target: { squares: [a7, a6] },
+    })
+    expect(s.chess.board[a6]).toBe('bp')
+    expect(s.chess.board[a7]).toBeNull()
+
+    const blocked = fromFen('4k3/p7/p7/8/8/8/8/4K3 w - - 0 1', {
+      ring: { w: ['lure'], b: [] },
+    })
+    const occupied = rules
+      .legalAbilityActions(blocked)
+      .filter(
+        (a) =>
+          a.kind === 'ability' &&
+          a.abilityId === 'lure' &&
+          a.target.squares[0] === a7 &&
+          a.target.squares[1] === a6,
+      )
+    expect(occupied).toHaveLength(0)
+
+    const armored = fromFen('4k3/p7/8/8/8/8/8/4K3 w - - 0 1', {
+      ring: { w: ['lure'], b: [] },
+      effectsBySquare: {
+        [a7]: [
+          {
+            typeId: ARMOR_TYPE,
+            migrateWithPiece: true,
+            payload: { owner: 'b', left: 3 },
+          },
+        ],
+      },
+    })
+    const lureArmored = rules
+      .legalAbilityActions(armored)
+      .filter(
+        (a) =>
+          a.kind === 'ability' &&
+          a.abilityId === 'lure' &&
+          a.target.squares[0] === a7 &&
+          a.target.squares[1] === a6,
+      )
+    expect(lureArmored).toHaveLength(0)
+  })
+})
+
+describe('werewolf', () => {
+  it('lets a pawn move as a knight for one turn', () => {
+    const e2 = algebraicToSquare('e2')
+    let s = fromFen('4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', {
+      ring: { w: ['werewolf'], b: [] },
+    })
+    s = commit(s, {
+      kind: 'ability',
+      abilityId: 'werewolf',
+      target: { squares: [e2], pieceType: 'n' },
+    })
+    expect(hasEffectType(s, e2, WEREWOLF_TYPE)).toBe(true)
+    const tos = rules
+      .legalChessMoves(s)
+      .filter((m) => m.from === e2)
+      .map((m) => squareToAlgebraic(m.to))
+    expect(tos).toContain('d4')
+    expect(tos).toContain('f4')
+    expect(tos).not.toContain('e3')
+
+    s = rules.apply(s, chessTo(s, 'e2', 'd4'))
+    expect(s.chess.board[algebraicToSquare('d4')]).toBe('wp')
+    expect(hasEffectType(s, algebraicToSquare('d4'), WEREWOLF_TYPE)).toBe(false)
+    s = rules.apply(s, chessTo(s, 'e8', 'e7'))
+    const pawnTos = rules
+      .legalChessMoves(s)
+      .filter((m) => m.from === algebraicToSquare('d4'))
+      .map((m) => squareToAlgebraic(m.to))
+    expect(pawnTos).toContain('d5')
+    expect(pawnTos).not.toContain('e6')
+  })
+})
+
+describe('curse', () => {
+  it('kills the capturer at the end of their next turn', () => {
+    const e4 = algebraicToSquare('e4')
+    const d5 = algebraicToSquare('d5')
+    let s = fromFen('4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1', {
+      ring: { w: ['curse'], b: [] },
+    })
+    s = commit(s, { kind: 'ability', abilityId: 'curse', target: { squares: [e4] } })
+    s = rules.apply(s, chessTo(s, 'e1', 'e2'))
+    const afterTake = rules.apply(s, chessTo(s, 'd5', 'e4'))
+    expect(afterTake.chess.board[e4]).toBe('bp')
+    expect(hasEffectType(afterTake, e4, DOOM_TYPE)).toBe(true)
+    s = rules.apply(afterTake, chessTo(afterTake, 'e2', 'e1'))
+    expect(s.chess.board[e4]).toBe('bp')
+    s = rules.apply(s, chessTo(s, 'e8', 'd8'))
+    expect(s.chess.board[e4]).toBeNull()
+    expect(hasEffectType(s, e4, DOOM_TYPE)).toBe(false)
+    expect(d5).toBe(algebraicToSquare('d5'))
+  })
+
+  it('heal removes doomed before it kills', () => {
+    const e4 = algebraicToSquare('e4')
+    let s = fromFen('4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1', {
+      ring: { w: ['curse'], b: ['heal'] },
+    })
+    s = commit(s, { kind: 'ability', abilityId: 'curse', target: { squares: [e4] } })
+    s = rules.apply(s, chessTo(s, 'e1', 'e2'))
+    s = rules.apply(s, chessTo(s, 'd5', 'e4'))
+    s = rules.apply(s, chessTo(s, 'e2', 'e1'))
+    s = commit(s, { kind: 'ability', abilityId: 'heal', target: { squares: [e4] } })
+    expect(hasEffectType(s, e4, DOOM_TYPE)).toBe(false)
+    s = rules.apply(s, chessTo(s, 'e8', 'd8'))
+    s = rules.apply(s, chessTo(s, 'e1', 'e2'))
+    s = rules.apply(s, chessTo(s, 'd8', 'e8'))
+    expect(s.chess.board[e4]).toBe('bp')
+  })
+})
+
+describe('fireball', () => {
+  it('kills a piece that stays two opponent turns and spares one that left', () => {
+    const e7 = algebraicToSquare('e7')
+    let s = fromFen('4k3/4p3/8/8/8/8/8/4K3 w - - 0 1', {
+      ring: { w: ['fireball'], b: [] },
+    })
+    s = commit(s, {
+      kind: 'ability',
+      abilityId: 'fireball',
+      target: { squares: [e7] },
+    })
+    expect(hasEffectType(s, e7, FIREBALL_TYPE)).toBe(true)
+    s = rules.apply(s, chessTo(s, 'e1', 'd1'))
+    s = rules.apply(s, chessTo(s, 'e8', 'd8'))
+    expect(s.chess.board[e7]).toBe('bp')
+    s = rules.apply(s, chessTo(s, 'd1', 'e1'))
+    s = rules.apply(s, chessTo(s, 'd8', 'e8'))
+    expect(s.chess.board[e7]).toBeNull()
+    expect(hasEffectType(s, e7, FIREBALL_TYPE)).toBe(false)
+
+    let flee = fromFen('4k3/4p3/8/8/8/8/8/4K3 w - - 0 1', {
+      ring: { w: ['fireball'], b: [] },
+    })
+    flee = commit(flee, {
+      kind: 'ability',
+      abilityId: 'fireball',
+      target: { squares: [e7] },
+    })
+    flee = rules.apply(flee, chessTo(flee, 'e1', 'd1'))
+    flee = rules.apply(flee, chessTo(flee, 'e7', 'e6'))
+    flee = rules.apply(flee, chessTo(flee, 'd1', 'e1'))
+    flee = rules.apply(flee, chessTo(flee, 'e8', 'd8'))
+    expect(flee.chess.board[algebraicToSquare('e6')]).toBe('bp')
+    expect(flee.chess.board[e7]).toBeNull()
+  })
+})
+
+describe('ghost', () => {
+  it('gets a last breath then is removed; retaliate kills both', () => {
+    const e4 = algebraicToSquare('e4')
+    let s = fromFen('4k3/8/8/3q4/4N3/8/8/4K3 w - - 0 1', {
+      ring: { w: ['ghost'], b: [] },
+    })
+    s = commit(s, { kind: 'ability', abilityId: 'ghost', target: { squares: [e4] } })
+    s = rules.apply(s, chessTo(s, 'e1', 'd1'))
+    const afterTake = rules.apply(s, chessTo(s, 'd5', 'e4'))
+    expect(afterTake.forcedMove?.expireAfter).toBe(true)
+    expect(afterTake.chess.board[e4]).toBe('bq')
+    expect(hasEffectType(afterTake, e4, GHOST_TYPE)).toBe(false)
+    const retaliate = rules
+      .legalChessMoves(afterTake)
+      .find((m) => m.from === e4 && m.to === e4)
+    expect(retaliate).toBeTruthy()
+    const afterBreath = rules.apply(afterTake, { kind: 'chess', move: retaliate! })
+    expect(afterBreath.chess.board[e4]).toBeNull()
+    expect(afterBreath.forcedMove).toBeNull()
+    expect(afterBreath.chess.turn).toBe('w')
+  })
+
+  it('does not trigger lastBreath against a shield', () => {
+    const e4 = algebraicToSquare('e4')
+    let s = fromFen('4k3/8/8/3q4/4N3/8/8/4K3 w - - 0 1', {
+      ring: { w: ['ghost', 'shield'], b: [] },
+    })
+    s = commit(s, { kind: 'ability', abilityId: 'ghost', target: { squares: [e4] } })
+    s = commit(s, { kind: 'ability', abilityId: 'shield', target: { squares: [e4] } })
+    s = rules.apply(s, chessTo(s, 'e1', 'd1'))
+    const after = rules.apply(s, chessTo(s, 'd5', 'e4'))
+    expect(after.forcedMove).toBeNull()
+    expect(after.chess.board[e4]).toBe('wn')
+    expect(hasEffectType(after, e4, SHIELD_TYPE)).toBe(false)
+  })
+})
+
+describe('sage', () => {
+  it('grants one extra energy on a chess capture', () => {
+    const e4 = algebraicToSquare('e4')
+    let s = fromFen('4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1', {
+      ring: { w: ['sage'], b: [] },
+      energy: { w: 10, b: 10 },
+    })
+    s = commit(s, { kind: 'ability', abilityId: 'sage', target: { squares: [e4] } })
+    expect(hasEffectType(s, e4, SAGE_TYPE)).toBe(true)
+    const before = s.energy.w
+    const after = rules.apply(s, chessTo(s, 'e4', 'd5'))
+    expect(after.energy.w).toBe(before + ENERGY_BY_CAPTURE.p + 1 + ENERGY_PER_MOVE)
   })
 })

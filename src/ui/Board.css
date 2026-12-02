@@ -120,6 +120,48 @@
   z-index: 3;
 }
 
+.overlay-link {
+  border: 3px dashed #5ad0e8;
+  box-shadow: inset 0 0 10px rgba(90, 208, 232, 0.7);
+  border-radius: 6px;
+}
+
+.overlay-werewolf {
+  border: 3px solid #c47a3a;
+  box-shadow: inset 0 0 10px rgba(196, 122, 58, 0.75);
+  border-radius: 6px;
+}
+
+.overlay-curse {
+  background: rgba(120, 40, 160, 0.28);
+  box-shadow: inset 0 0 8px rgba(180, 80, 220, 0.7);
+  border-radius: 4px;
+}
+
+.overlay-doomed {
+  background: rgba(160, 20, 40, 0.35);
+  box-shadow: inset 0 0 10px rgba(232, 60, 80, 0.8);
+  border-radius: 4px;
+}
+
+.overlay-fireball {
+  background: rgba(232, 110, 30, 0.4);
+  box-shadow: inset 0 0 10px rgba(255, 160, 40, 0.85);
+  border-radius: 4px;
+}
+
+.overlay-ghost {
+  background: rgba(140, 210, 230, 0.22);
+  box-shadow: inset 0 0 10px rgba(180, 240, 255, 0.65);
+  border-radius: 4px;
+}
+
+.overlay-sage {
+  border: 3px solid #e8c84a;
+  box-shadow: inset 0 0 8px rgba(232, 200, 74, 0.7);
+  border-radius: 6px;
+}
+
 .board-piece {
   width: 86%;
   height: 86%;

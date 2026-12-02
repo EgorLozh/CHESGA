@@ -36,7 +36,7 @@ export function DeckBuilder({
           <p className="deck-count">
             Колода {chosen.length} / {DECK_MAX}
           </p>
-          <p>Выберите до восьми карт. В руке будут четыре, остальные придут по кругу.</p>
+          <p>Выберите до шести карт. В руке будут четыре, остальные придут по кругу.</p>
         </div>
         <button type="button" className="btn-primary" onClick={onStart}>
           В бой

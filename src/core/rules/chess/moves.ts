@@ -201,6 +201,59 @@ function isVacantForCastle(
   return land.allowed && !land.capture
 }
 
+/** Pseudo-legal moves for a square as if it held `type` of `state.turn`'s color. No castling. */
+export function addMovesAsType(
+  state: ChessState,
+  from: Square,
+  type: PieceType,
+  occupancy: OccupancyQuery,
+  moves: ChessMove[],
+): void {
+  const color = state.turn
+  switch (type) {
+    case 'p':
+      addPawnMoves(state, from, color, occupancy, moves)
+      break
+    case 'n':
+      addKnightMoves(state, from, color, occupancy, moves)
+      break
+    case 'b':
+      addSlideMoves(state, from, color, BISHOP_DIRS, occupancy, moves)
+      break
+    case 'r':
+      addSlideMoves(state, from, color, ROOK_DIRS, occupancy, moves)
+      break
+    case 'q':
+      addSlideMoves(state, from, color, BISHOP_DIRS, occupancy, moves)
+      addSlideMoves(state, from, color, ROOK_DIRS, occupancy, moves)
+      break
+    case 'k':
+      addKingSteps(state, from, color, occupancy, moves)
+      break
+  }
+}
+
+function addKingSteps(
+  _state: ChessState,
+  from: Square,
+  color: Color,
+  occupancy: OccupancyQuery,
+  moves: ChessMove[],
+): void {
+  const file = squareFile(from)
+  const rank = squareRank(from)
+  for (const [df, dr] of KING_DELTAS) {
+    const f = file + df
+    const r = rank + dr
+    if (!onBoard(f, r)) continue
+    const to = makeSquare(f, r)
+    const land = occupancy.land(to, color)
+    if (land.allowed) {
+      moves.push({ from, to, capture: land.capture })
+    }
+  }
+}
+
 function addKingMoves(
   state: ChessState,
   from: Square,

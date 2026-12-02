@@ -1,9 +1,22 @@
 import type { GameRules, GameStatus } from '../../types'
 import { findKing } from '../chess/attack'
 import { parseFen } from '../chess/fen'
-import { applyMove, generateLegalMoves, movesEqual } from '../chess/moves'
-import type { ChessMove, Color, Square } from '../chess/types'
-import { makeSquare, opposite, pieceColor, squareFile, squareRank } from '../chess/types'
+import {
+  addMovesAsType,
+  applyMove,
+  cloneChessState,
+  generateLegalMoves,
+  movesEqual,
+} from '../chess/moves'
+import type { ChessMove, Color, Piece, PieceType, Square } from '../chess/types'
+import {
+  makeSquare,
+  opposite,
+  pieceColor,
+  pieceType,
+  squareFile,
+  squareRank,
+} from '../chess/types'
 import { AbilityCatalog, defaultCatalog } from './catalog'
 import {
   ABILITY_COSTS,
@@ -16,20 +29,35 @@ import { handIds, rotatePlayed } from './deck'
 import { SHIELD_TYPE } from './effects/shield'
 import { grantCaptureEnergy, grantMoveEnergy } from './EnergyService'
 import {
+  captureEnergyBonus,
   filterMovesThroughEffects,
+  interceptRemoval,
   occupancyFromEffects,
   resolveCapture,
+  runAfterCapture,
   tickEffectsForSide,
 } from './hooks/pipeline'
 import {
   canKnockbackTo,
   knockbackSquare,
   relocatePiece,
+  removePiece,
   resolveTrap,
   tickDurations,
 } from './pieceOps'
-import { cloneAbilityState, effectsAt, migrateEffects, removeEffectsOfType } from './state'
-import type { AbilityChessState, AbilityId, PlayerAction } from './types'
+import {
+  cloneAbilityState,
+  effectsAt,
+  migrateEffects,
+  removeEffectsOfType,
+} from './state'
+import { SHAPESHIFT_TYPES } from './types'
+import type {
+  AbilityChessState,
+  AbilityId,
+  CaptureContext,
+  PlayerAction,
+} from './types'
 
 export interface AbilityRulesOptions {
   decks?: { w: AbilityId[]; b: AbilityId[] }
@@ -54,6 +82,27 @@ function passTurn(state: AbilityChessState, mover: Color): AbilityChessState {
 
 function sameSquares(a: Square[], b: Square[]): boolean {
   return a.length === b.length && a.every((sq, i) => sq === b[i])
+}
+
+function sameTarget(
+  a: { squares: Square[]; pieceType?: PieceType },
+  b: { squares: Square[]; pieceType?: PieceType },
+): boolean {
+  return sameSquares(a.squares, b.squares) && a.pieceType === b.pieceType
+}
+
+function kingPresent(state: AbilityChessState, color: Color): boolean {
+  if (findKing(state.chess, color) !== null) return true
+  const breath = state.forcedMove
+  if (
+    breath?.expireAfter &&
+    breath.piece &&
+    pieceColor(breath.piece) === color &&
+    pieceType(breath.piece) === 'k'
+  ) {
+    return true
+  }
+  return false
 }
 
 export class AbilityChessRules
@@ -82,7 +131,7 @@ export class AbilityChessRules
       pending: null,
       cancelled: null,
       silence: { w: 0, b: 0 },
-      doubleMove: null,
+      forcedMove: null,
     }
   }
 
@@ -91,6 +140,7 @@ export class AbilityChessRules
       if (this.defenderCanCancel(state)) return opposite(state.pending.side)
       return state.pending.side
     }
+    if (state.forcedMove?.expireAfter) return state.forcedMove.side
     return state.chess.turn
   }
 
@@ -108,6 +158,10 @@ export class AbilityChessRules
 
   legalChessMoves(state: AbilityChessState): ChessMove[] {
     if (state.pending) return []
+    const breath = state.forcedMove
+    if (breath?.expireAfter && breath.piece) {
+      return this.lastBreathMoves(state, breath.square, breath.piece)
+    }
     const handlers = this.catalog.allHandlers()
     let moves = generateLegalMoves(state.chess, {
       occupancy: occupancyFromEffects(state, handlers),
@@ -115,23 +169,45 @@ export class AbilityChessRules
       filterFrom: (from, generated) =>
         filterMovesThroughEffects(from, generated, state, handlers),
     })
-    const order = state.doubleMove
+    const order = state.forcedMove
     if (order && order.side === state.chess.turn) {
       moves = moves.filter((m) => m.from === order.square)
     }
     return moves
   }
 
+  private lastBreathMoves(
+    state: AbilityChessState,
+    square: Square,
+    piece: Piece,
+  ): ChessMove[] {
+    const handlers = this.catalog.allHandlers()
+    const tempChess = cloneChessState(state.chess)
+    tempChess.board[square] = piece
+    tempChess.turn = pieceColor(piece)
+    const tempState = { ...state, chess: tempChess }
+    const occupancy = occupancyFromEffects(tempState, handlers)
+    const moves: ChessMove[] = []
+    addMovesAsType(tempChess, square, pieceType(piece), occupancy, moves)
+    const occupant = state.chess.board[square]
+    if (occupant && pieceColor(occupant) !== pieceColor(piece)) {
+      moves.push({ from: square, to: square, capture: occupant })
+    }
+    return moves
+  }
+
   legalAbilityActions(state: AbilityChessState): PlayerAction[] {
     if (state.pending) return []
+    if (state.forcedMove?.expireAfter) return []
     const side = state.chess.turn as Color
     if (state.silence[side] > 0) return []
-    if (state.doubleMove?.left === 1 && state.doubleMove.side === side) return []
+    if (state.forcedMove?.left === 1 && state.forcedMove.side === side) return []
     const actions: PlayerAction[] = []
     for (const id of handIds(state.ring[side])) {
       const plugin = this.catalog.get(id)
       if (!plugin || plugin.reaction) continue
       if (state.energy[side] < plugin.cost) continue
+      const types = plugin.picksPieceType ? SHAPESHIFT_TYPES : [undefined]
       if (plugin.arity === 0) {
         const target = { squares: [] as Square[] }
         if (plugin.canPlay(state, side, target)) {
@@ -141,9 +217,11 @@ export class AbilityChessRules
       }
       if (plugin.arity === 1) {
         for (let sq = 0; sq < 64; sq++) {
-          const target = { squares: [sq] }
-          if (plugin.canPlay(state, side, target)) {
-            actions.push({ kind: 'ability', abilityId: id, target })
+          for (const pieceType of types) {
+            const target = { squares: [sq], pieceType }
+            if (plugin.canPlay(state, side, target)) {
+              actions.push({ kind: 'ability', abilityId: id, target })
+            }
           }
         }
         continue
@@ -190,7 +268,7 @@ export class AbilityChessRules
       (a) =>
         a.kind === 'ability' &&
         a.abilityId === action.abilityId &&
-        sameSquares(a.target.squares, action.target.squares),
+        sameTarget(a.target, action.target),
     )
   }
 
@@ -198,7 +276,9 @@ export class AbilityChessRules
     if (!this.isLegal(state, action)) return state
     if (action.kind === 'pass') return this.resolvePending(state)
     if (action.kind === 'chess') return this.applyChess(state, action.move)
-    if (state.pending && action.abilityId === 'cancel') return this.announceCancel(state)
+    if (state.pending && action.abilityId === 'cancel') {
+      return this.announceCancel(state)
+    }
     return this.announce(state, action)
   }
 
@@ -216,6 +296,7 @@ export class AbilityChessRules
       abilityId: action.abilityId,
       side,
       squares: [...action.target.squares],
+      pieceType: action.target.pieceType,
     }
     next.cancelled = null
     return next
@@ -244,17 +325,30 @@ export class AbilityChessRules
     if (skipped || pending.abilityId === 'cancel') return next
     const plugin = this.catalog.get(pending.abilityId)
     if (!plugin) return next
-    return plugin.execute(next, pending.side, { squares: pending.squares })
+    return plugin.execute(next, pending.side, {
+      squares: pending.squares,
+      pieceType: pending.pieceType,
+    })
   }
 
   private applyChess(state: AbilityChessState, move: ChessMove): AbilityChessState {
+    if (state.forcedMove?.expireAfter) {
+      return this.applyLastBreath(state, move)
+    }
+
     const mover = state.chess.turn as Color
     const handlers = this.catalog.allHandlers()
     const capSq = capturedSquare(move)
+    const capturedEffects = capSq !== null ? effectsAt(state, capSq) : []
+    const capturedPiece =
+      capSq !== null ? (state.chess.board[capSq] ?? move.capture ?? null) : null
     const outcome =
-      capSq === null ? 'removeAndEnter' : resolveCapture(effectsAt(state, capSq), handlers)
+      capSq === null
+        ? 'removeAndEnter'
+        : resolveCapture(capturedEffects, handlers)
     const firstHalf =
-      state.doubleMove?.left === 2 && state.doubleMove.side === mover
+      state.forcedMove?.left === 2 && state.forcedMove.side === mover
+    const sageBonus = captureEnergyBonus(effectsAt(state, move.from), handlers)
 
     if (outcome === 'knockback' && capSq !== null) {
       let next = removeEffectsOfType(state, capSq, SHIELD_TYPE)
@@ -263,7 +357,7 @@ export class AbilityChessRules
         next = relocatePiece(next, move.from, back)
       }
       next = passTurn(next, mover)
-      next.doubleMove = null
+      next.forcedMove = null
       next.energy[mover] = grantMoveEnergy(next.energy[mover], null)
       next = tickEffectsForSide(next, mover, handlers)
       next = tickDurations(next, mover)
@@ -272,13 +366,52 @@ export class AbilityChessRules
 
     const fullmoveBefore = state.chess.fullmove
     let next = cloneAbilityState(state)
-    const captured = move.capture ?? null
+    const captured = move.capture ?? capturedPiece
     next.chess = applyMove(next.chess, move)
     next = migrateEffects(next, move.from, move.to, capSq)
     if (captured) {
-      next.energy[mover] = grantCaptureEnergy(next.energy[mover], captured)
+      next.energy[mover] = grantCaptureEnergy(
+        next.energy[mover],
+        captured,
+        ENERGY_CAP,
+        sageBonus,
+      )
     }
     next = resolveTrap(next, move.to)
+
+    const captureCtx: CaptureContext | null =
+      capSq !== null && capturedPiece
+        ? {
+            square: capSq,
+            captured: capturedPiece,
+            capturedEffects,
+            killerSquare: move.to,
+            killerFrom: move.from,
+            mover,
+          }
+        : null
+    if (captureCtx) {
+      next = runAfterCapture(next, captureCtx, handlers)
+    }
+
+    const breath =
+      capturedPiece && interceptRemoval(capturedEffects, handlers) === 'lastBreath'
+        ? capturedPiece
+        : null
+    if (breath && capSq !== null) {
+      next.forcedMove = {
+        side: pieceColor(breath),
+        square: capSq,
+        left: 1,
+        expireAfter: true,
+        piece: breath,
+        resumeSide: mover,
+      }
+      if (this.legalChessMoves(next).length === 0) {
+        return this.finishInterruptedTurn(next, mover)
+      }
+      return next
+    }
 
     const continued = this.continueDouble(
       next,
@@ -289,7 +422,52 @@ export class AbilityChessRules
     )
     if (continued) return continued
 
-    next.doubleMove = null
+    return this.finishInterruptedTurn(next, mover)
+  }
+
+  private applyLastBreath(
+    state: AbilityChessState,
+    move: ChessMove,
+  ): AbilityChessState {
+    const order = state.forcedMove
+    if (!order?.expireAfter || !order.piece || order.resumeSide === undefined) {
+      return state
+    }
+    const ghostSide = order.side
+    const resume = order.resumeSide
+    let next = cloneAbilityState(state)
+    next.forcedMove = null
+
+    if (move.to === move.from) {
+      const victim = next.chess.board[move.from]
+      next = removePiece(next, move.from)
+      if (victim) {
+        next.energy[ghostSide] = grantCaptureEnergy(next.energy[ghostSide], victim)
+      }
+    } else {
+      const capSq = capturedSquare(move) ?? (move.capture ? move.to : null)
+      if (capSq !== null) {
+        const victim = next.chess.board[capSq] ?? move.capture
+        next = removePiece(next, capSq)
+        if (victim) {
+          next.energy[ghostSide] = grantCaptureEnergy(
+            next.energy[ghostSide],
+            victim,
+          )
+        }
+      }
+    }
+
+    return this.finishInterruptedTurn(next, resume)
+  }
+
+  private finishInterruptedTurn(
+    state: AbilityChessState,
+    mover: Color,
+  ): AbilityChessState {
+    const handlers = this.catalog.allHandlers()
+    let next = cloneAbilityState(state)
+    next.forcedMove = null
     next.energy[mover] = Math.min(ENERGY_CAP, next.energy[mover] + ENERGY_PER_MOVE)
     next = tickEffectsForSide(next, mover, handlers)
     next = tickDurations(next, mover)
@@ -310,25 +488,32 @@ export class AbilityChessRules
     const piece = next.chess.board[landed]
     const alive = Boolean(piece && pieceColor(piece) === mover)
     if (alive) {
-      next.doubleMove = { side: mover, square: landed, left: 1 }
+      next.forcedMove = { side: mover, square: landed, left: 1 }
       if (this.legalChessMoves(next).length > 0) return next
     }
-    next.doubleMove = null
+    next.forcedMove = null
     next.chess.turn = opposite(mover)
     next.chess.fullmove = mover === 'b' ? fullmoveBefore + 1 : fullmoveBefore
     return null
   }
 
   status(state: AbilityChessState): GameStatus {
-    const whiteKing = findKing(state.chess, 'w')
-    const blackKing = findKing(state.chess, 'b')
-    if (whiteKing === null) {
+    const whiteKing = kingPresent(state, 'w')
+    const blackKing = kingPresent(state, 'b')
+    if (!whiteKing && !blackKing) {
+      const winner = state.forcedMove?.expireAfter
+        ? state.forcedMove.side
+        : (state.chess.turn as Color)
+      return { kind: 'won', winner, reason: 'king-capture' }
+    }
+    if (!whiteKing) {
       return { kind: 'won', winner: 'b', reason: 'king-capture' }
     }
-    if (blackKing === null) {
+    if (!blackKing) {
       return { kind: 'won', winner: 'w', reason: 'king-capture' }
     }
     if (state.pending) return { kind: 'playing' }
+    if (state.forcedMove?.expireAfter) return { kind: 'playing' }
 
     const moves = this.legalChessMoves(state)
     if (moves.length === 0) {

@@ -12,6 +12,14 @@ import swap from '../../assets/cards/Swap.jpg'
 import teleport from '../../assets/cards/Teleport.jpg'
 import trap from '../../assets/cards/Trap.jpg'
 import wall from '../../assets/cards/Wall.jpeg'
+import curse from '../../assets/cards/Curse.jpeg'
+import fireball from '../../assets/cards/Fireball.jpeg'
+import ghost from '../../assets/cards/Ghost.jpeg'
+import heal from '../../assets/cards/Heal.jpeg'
+import link from '../../assets/cards/Link.jpeg'
+import lure from '../../assets/cards/Lure.jpeg'
+import sage from '../../assets/cards/Sage.jpeg'
+import werewolf from '../../assets/cards/Werewolf.jpeg'
 import frame from '../../assets/borders.png'
 
 const ART: Record<string, string> = {
@@ -29,6 +37,14 @@ const ART: Record<string, string> = {
   leap,
   silence,
   cancel,
+  link,
+  heal,
+  lure,
+  werewolf,
+  curse,
+  fireball,
+  ghost,
+  sage,
 }
 
 export function cardArt(id: string): string {

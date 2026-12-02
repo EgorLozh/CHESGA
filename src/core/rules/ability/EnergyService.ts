@@ -17,7 +17,8 @@ export function grantCaptureEnergy(
   current: number,
   captured: Piece,
   cap = ENERGY_CAP,
+  extra = 0,
 ): number {
   const t = pieceType(captured) as PieceType
-  return Math.min(cap, current + (ENERGY_BY_CAPTURE[t] ?? 0))
+  return Math.min(cap, current + (ENERGY_BY_CAPTURE[t] ?? 0) + extra)
 }

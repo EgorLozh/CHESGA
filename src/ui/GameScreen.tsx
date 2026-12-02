@@ -45,6 +45,11 @@ function abilityStatusLabel(
       ? `Вы активируете: ${title}`
       : `Противник активирует: ${title}`
   }
+  if (state.forcedMove?.expireAfter) {
+    return sideToMove === 'w'
+      ? 'Последний ход призрака'
+      : 'Противник ходит призраком'
+  }
   if (status.kind === 'won') {
     const winner = status.winner === 'w' ? 'Вы победили' : 'Победил противник'
     if (status.reason === 'king-capture') return `Король взят — ${winner}`
@@ -197,6 +202,11 @@ function AbilityMatch({
     from: Square
     to: Square
   } | null>(null)
+  const [pendingTypePick, setPendingTypePick] = useState<{
+    abilityId: string
+    squares: Square[]
+    types: PieceType[]
+  } | null>(null)
   const [thinking, setThinking] = useState(false)
   const [clockMs, setClockMs] = useState(CLOCK_MS)
 
@@ -224,6 +234,7 @@ function AbilityMatch({
         setPendingPromotion(null)
         setSelectedAbility(null)
         setPicked([])
+        setPendingTypePick(null)
       }
     })
     void session.start()
@@ -314,6 +325,7 @@ function AbilityMatch({
     if (ok) {
       setSelected(null)
       setPendingPromotion(null)
+      setPendingTypePick(null)
       setSelectedAbility(null)
       setPicked([])
     }
@@ -324,6 +336,7 @@ function AbilityMatch({
       if (!id) {
         setSelectedAbility(null)
         setPicked([])
+        setPendingTypePick(null)
         return
       }
       const mine = abilityActions.filter((a) => a.abilityId === id)
@@ -335,10 +348,12 @@ function AbilityMatch({
       if (selectedAbility === id) {
         setSelectedAbility(null)
         setPicked([])
+        setPendingTypePick(null)
         return
       }
       setSelectedAbility(id)
       setPicked([])
+      setPendingTypePick(null)
       setSelected(null)
     },
     [abilityActions, selectedAbility, trySubmit],
@@ -346,7 +361,25 @@ function AbilityMatch({
 
   const onSquareClick = useCallback(
     (sq: Square) => {
-      if (!snapshot || !humanTurn || pendingPromotion || pending) return
+      if (!snapshot || !humanTurn || pendingPromotion || pending || pendingTypePick) {
+        return
+      }
+
+      const lastBreath = snapshot.state.forcedMove?.expireAfter
+      if (lastBreath) {
+        const origin = snapshot.state.forcedMove?.square
+        const candidates = chessMoves.filter(
+          (m) => m.from === origin && m.to === sq,
+        )
+        if (candidates.length === 0) return
+        const needsPromo = candidates.some((m) => m.promotion)
+        if (needsPromo && origin !== undefined) {
+          setPendingPromotion({ from: origin, to: sq })
+          return
+        }
+        trySubmit({ kind: 'chess', move: candidates[0] })
+        return
+      }
 
       if (selectedAbility) {
         const next = [...picked, sq]
@@ -355,10 +388,30 @@ function AbilityMatch({
             a.abilityId === selectedAbility &&
             next.every((square, i) => a.target.squares[i] === square),
         )
-        const exact = matches.find((a) => a.target.squares.length === next.length)
-        if (exact && matches.every((a) => a.target.squares.length === next.length)) {
-          trySubmit(exact)
+        const exactAtLength = matches.filter(
+          (a) => a.target.squares.length === next.length,
+        )
+        const types = [
+          ...new Set(
+            exactAtLength
+              .map((a) => a.target.pieceType)
+              .filter((t): t is PieceType => Boolean(t)),
+          ),
+        ]
+        if (types.length > 1) {
+          setPendingTypePick({
+            abilityId: selectedAbility,
+            squares: next,
+            types,
+          })
           return
+        }
+        const exact = exactAtLength[0]
+        if (exact && exactAtLength.length >= 1 && types.length <= 1) {
+          if (matches.every((a) => a.target.squares.length === next.length)) {
+            trySubmit(exact)
+            return
+          }
         }
         if (matches.some((a) => a.target.squares.length > next.length)) {
           setPicked(next)
@@ -390,6 +443,7 @@ function AbilityMatch({
       snapshot,
       humanTurn,
       pendingPromotion,
+      pendingTypePick,
       pending,
       selectedAbility,
       picked,
@@ -414,9 +468,33 @@ function AbilityMatch({
     [pendingPromotion, chessMoves, trySubmit],
   )
 
+  const onPickType = useCallback(
+    (type: PieceType) => {
+      if (!pendingTypePick) return
+      const action = abilityActions.find(
+        (a) =>
+          a.abilityId === pendingTypePick.abilityId &&
+          a.target.pieceType === type &&
+          a.target.squares.length === pendingTypePick.squares.length &&
+          a.target.squares.every((sq, i) => sq === pendingTypePick.squares[i]),
+      )
+      if (action) trySubmit(action)
+    },
+    [pendingTypePick, abilityActions, trySubmit],
+  )
+
   const label = snapshot ? abilityStatusLabel(snapshot) : 'Загрузка…'
   if (!snapshot) return null
   const announced = pending ? defaultCatalog.get(pending.abilityId) : undefined
+  const lastBreath = snapshot.state.forcedMove?.expireAfter
+  const boardSelected =
+    lastBreath && snapshot.state.forcedMove
+      ? snapshot.state.forcedMove.square
+      : selected
+  const typePickColor =
+    pendingTypePick && snapshot.state.chess.board[pendingTypePick.squares[0]]
+      ? pieceColor(snapshot.state.chess.board[pendingTypePick.squares[0]]!)
+      : 'w'
 
   return (
     <main className="game-main">
@@ -425,11 +503,21 @@ function AbilityMatch({
           <Board
             state={snapshot.state.chess}
             legalMoves={humanTurn && !selectedAbility && !pending ? chessMoves : []}
-            selected={selected}
-            interactive={humanTurn && !pendingPromotion && !pending}
+            selected={boardSelected}
+            interactive={humanTurn && !pendingPromotion && !pending && !pendingTypePick}
             onSquareClick={onSquareClick}
             pendingPromotion={pendingPromotion}
             onPromote={onPromote}
+            piecePicker={
+              pendingTypePick
+                ? {
+                    types: pendingTypePick.types,
+                    title: 'Ходит как',
+                    color: typePickColor,
+                  }
+                : null
+            }
+            onPickPieceType={onPickType}
             overlays={overlaysFrom(snapshot.state)}
             abilityTargets={humanTurn || pending ? abilityTargets : []}
           />
@@ -446,7 +534,13 @@ function AbilityMatch({
           cards={handCards}
           selectedId={selectedAbility}
           playableIds={playableIds}
-          disabled={!humanTurn || Boolean(pendingPromotion) || (Boolean(pending) && !humanCanCancel)}
+          disabled={
+            !humanTurn ||
+            Boolean(pendingPromotion) ||
+            Boolean(pendingTypePick) ||
+            Boolean(lastBreath) ||
+            (Boolean(pending) && !humanCanCancel)
+          }
           onSelect={onSelectAbility}
         />
       </div>

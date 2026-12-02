@@ -34,6 +34,14 @@ import {
 } from '../pieceOps'
 import { addEffect, cloneAbilityState, removeEffectsOfType } from '../state'
 import type { AbilityChessState, AbilityPlugin, EffectHandler } from '../types'
+import { createCursePlugin } from './curse'
+import { createFireballPlugin } from './fireball'
+import { createGhostPlugin } from './ghost'
+import { createHealPlugin } from './heal'
+import { createLinkPlugin } from './link'
+import { createLurePlugin } from './lure'
+import { createSagePlugin } from './sage'
+import { createWerewolfPlugin } from './werewolf'
 
 function friendly(state: AbilityChessState, side: Color, sq: Square): boolean {
   const piece = state.chess.board[sq]
@@ -221,7 +229,7 @@ export function createAbilityPlugins(
     },
     execute(state, side, target) {
       const next = cloneAbilityState(state)
-      next.doubleMove = { side, square: target.squares[0], left: 2 }
+      next.forcedMove = { side, square: target.squares[0], left: 2 }
       return next
     },
   }
@@ -435,5 +443,13 @@ export function createAbilityPlugins(
     leap,
     silence,
     cancel,
+    createLinkPlugin(handlers),
+    createHealPlugin(handlers),
+    createLurePlugin(),
+    createWerewolfPlugin(handlers),
+    createCursePlugin(handlers),
+    createFireballPlugin(handlers),
+    createGhostPlugin(handlers),
+    createSagePlugin(handlers),
   ]
 }

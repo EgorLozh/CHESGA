@@ -36,6 +36,28 @@ export function hasTrap(state: AbilityChessState, sq: Square): boolean {
   return hasEffectType(state, sq, TRAP_TYPE)
 }
 
+export function isFriendly(
+  state: AbilityChessState,
+  side: Color,
+  sq: Square,
+): boolean {
+  const piece = state.chess.board[sq]
+  return Boolean(piece && pieceColor(piece) === side)
+}
+
+export function isEnemy(
+  state: AbilityChessState,
+  side: Color,
+  sq: Square,
+): boolean {
+  const piece = state.chess.board[sq]
+  return Boolean(piece && pieceColor(piece) !== side)
+}
+
+export function emptyLanding(state: AbilityChessState, sq: Square): boolean {
+  return state.chess.board[sq] === null && !hasWall(state, sq)
+}
+
 function clearCastling(chess: ChessState, piece: Piece, from: Square, to: Square) {
   const color = pieceColor(piece)
   const type = pieceType(piece)
@@ -198,13 +220,47 @@ export function swapSquares(
   if (atB.length > 0) next.effectsBySquare[b] = atB
   else delete next.effectsBySquare[b]
 
-  if (next.doubleMove) {
-    if (next.doubleMove.square === a) {
-      next.doubleMove = { ...next.doubleMove, square: b }
-    } else if (next.doubleMove.square === b) {
-      next.doubleMove = { ...next.doubleMove, square: a }
+  if (next.forcedMove) {
+    if (next.forcedMove.square === a) {
+      next.forcedMove = { ...next.forcedMove, square: b }
+    } else if (next.forcedMove.square === b) {
+      next.forcedMove = { ...next.forcedMove, square: a }
     }
   }
+
+  const map = next.effectsBySquare
+  for (const key of Object.keys(map)) {
+    const sq = Number(key) as Square
+    const list = map[sq]
+    if (!list) continue
+    map[sq] = list.map((e) => {
+      const payload = e.payload
+      if (!payload || typeof payload !== 'object' || !('partner' in payload)) {
+        return e
+      }
+      const partner = (payload as { partner: Square }).partner
+      if (partner === a) {
+        return { ...e, payload: { ...payload, partner: b } }
+      }
+      if (partner === b) {
+        return { ...e, payload: { ...payload, partner: a } }
+      }
+      return e
+    })
+  }
+  return next
+}
+
+/** Drop a piece and its migrating effects. Terrain on the square stays. */
+export function removePiece(
+  state: AbilityChessState,
+  sq: Square,
+): AbilityChessState {
+  const next = cloneAbilityState(state)
+  next.chess.board[sq] = null
+  const stay = (next.effectsBySquare[sq] ?? []).filter((e) => !e.migrateWithPiece)
+  if (stay.length > 0) next.effectsBySquare[sq] = stay
+  else delete next.effectsBySquare[sq]
   return next
 }
 
