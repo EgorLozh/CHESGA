@@ -9,6 +9,14 @@ export interface SquareOverlay {
   kind: OverlayKind
 }
 
+export interface SquareFx {
+  id: number
+  square: Square
+  /** Other piece. Swap stretches from this square to `square`. */
+  to?: Square
+  kind: 'leap' | 'swap'
+}
+
 export interface BoardProps {
   state: ChessState
   legalMoves: ChessMove[]
@@ -26,6 +34,8 @@ export interface BoardProps {
   onPickPieceType?: (piece: PieceType) => void
   overlays?: SquareOverlay[]
   abilityTargets?: Square[]
+  fx?: SquareFx[]
+  onFxDone?: (id: number) => void
 }
 
 function squareFromDisplay(index: number, orientation: 'w' | 'b'): Square {
@@ -35,6 +45,27 @@ function squareFromDisplay(index: number, orientation: 'w' | 'b'): Square {
     return (7 - row) * 8 + col
   }
   return row * 8 + (7 - col)
+}
+
+/** Center of a square, in percent of the board. */
+function squareCenter(sq: Square, orientation: 'w' | 'b') {
+  const col = orientation === 'w' ? squareFile(sq) : 7 - squareFile(sq)
+  const row = orientation === 'w' ? 7 - squareRank(sq) : squareRank(sq)
+  return { x: (col + 0.5) * 12.5, y: (row + 0.5) * 12.5 }
+}
+
+/** Square frame whose left-edge and right-edge midpoints sit on the two pieces. */
+function swapSpan(from: Square, to: Square, orientation: 'w' | 'b') {
+  const a = squareCenter(from, orientation)
+  const b = squareCenter(to, orientation)
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  return {
+    cx: (a.x + b.x) / 2,
+    cy: (a.y + b.y) / 2,
+    span: Math.hypot(dx, dy),
+    angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+  }
 }
 
 const PROMO_PIECES: PieceType[] = ['q', 'r', 'b', 'n']
@@ -52,6 +83,8 @@ export function Board({
   onPickPieceType,
   overlays = [],
   abilityTargets = [],
+  fx = [],
+  onFxDone,
 }: BoardProps) {
   const targets = new Set<Square>()
   const captureTargets = new Set<Square>()
@@ -118,6 +151,15 @@ export function Board({
             draggable={false}
           />
         )}
+        {fx
+          .filter((burst) => burst.kind === 'leap' && burst.square === sq)
+          .map((burst) => (
+            <span
+              key={burst.id}
+              className="square-fx square-fx-leap"
+              onAnimationEnd={() => onFxDone?.(burst.id)}
+            />
+          ))}
         {isTarget && !piece && <span className="move-dot" />}
       </button>
     )
@@ -131,6 +173,26 @@ export function Board({
           style={{ backgroundImage: "url('/assets/Board/spr_board_01.png')" }}
         >
           {cells}
+        </div>
+        <div className="board-fx-layer">
+          {fx
+            .filter((burst) => burst.kind === 'swap' && burst.to !== undefined)
+            .map((burst) => {
+              const span = swapSpan(burst.square, burst.to!, orientation)
+              return (
+                <span
+                  key={burst.id}
+                  className="board-fx-swap"
+                  style={{
+                    ['--cx' as string]: `${span.cx}%`,
+                    ['--cy' as string]: `${span.cy}%`,
+                    ['--span' as string]: `${span.span}%`,
+                    ['--angle' as string]: `${span.angle}deg`,
+                  }}
+                  onAnimationEnd={() => onFxDone?.(burst.id)}
+                />
+              )
+            })}
         </div>
         {pendingPromotion && onPromote && (
           <div className="promo-overlay" role="dialog" aria-label="Превращение пешки">

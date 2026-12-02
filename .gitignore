@@ -40,4 +40,5 @@ Desktop.ini
 coverage/
 
 # Cursor
-.cursor/
+.cursor/*
+!.cursor/skills/

@@ -27,7 +27,7 @@ import { pieceColor } from '@/core/rules/chess'
 import { AbilityHand } from './AbilityHand'
 import { ActivationBanner } from './ActivationBanner'
 import { Board } from './Board'
-import type { SquareOverlay } from './Board'
+import type { SquareFx, SquareOverlay } from './Board'
 import { DeckBuilder } from './DeckBuilder'
 import { EnergyMeter } from './EnergyMeter'
 import { GameClock } from './GameClock'
@@ -209,6 +209,9 @@ function AbilityMatch({
   } | null>(null)
   const [thinking, setThinking] = useState(false)
   const [clockMs, setClockMs] = useState(CLOCK_MS)
+  const [fx, setFx] = useState<SquareFx[]>([])
+  const fxSeq = useRef(0)
+  const pendingRef = useRef(snapshot?.state.pending ?? null)
 
   useEffect(() => {
     const rules = rulesRef.current
@@ -244,6 +247,28 @@ function AbilityMatch({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    const prev = pendingRef.current
+    const next = snapshot?.state.pending ?? null
+    pendingRef.current = next
+    if (next !== null || !prev) return
+    if (prev.abilityId === 'leap') {
+      const from = prev.squares[0]
+      if (from === undefined) return
+      const id = fxSeq.current + 1
+      fxSeq.current = id
+      setFx((list) => [...list, { id, square: from, kind: 'leap' }])
+      return
+    }
+    if (prev.abilityId !== 'swap') return
+    const from = prev.squares[0]
+    const to = prev.squares[1]
+    if (from === undefined || to === undefined) return
+    const id = fxSeq.current + 1
+    fxSeq.current = id
+    setFx((list) => [...list, { id, square: from, to, kind: 'swap' }])
+  }, [snapshot])
 
   const humanTurn = snapshot?.activePlayerId === 'human'
   const playing = snapshot?.status.kind === 'playing'
@@ -520,6 +545,8 @@ function AbilityMatch({
             onPickPieceType={onPickType}
             overlays={overlaysFrom(snapshot.state)}
             abilityTargets={humanTurn || pending ? abilityTargets : []}
+            fx={fx}
+            onFxDone={(id) => setFx((list) => list.filter((burst) => burst.id !== id))}
           />
           {announced && pending && (
             <ActivationBanner

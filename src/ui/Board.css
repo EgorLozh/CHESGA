@@ -170,6 +170,71 @@
   filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, 0.35));
 }
 
+/* Part 1/25.png: 14×64 by 9×64. Row 6 (index 5) is white. Play 13 drawn frames. */
+.square-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.square-fx-leap {
+  --cols: 14;
+  --rows: 9;
+  --frames: 13;
+  --row: 5;
+  background-image: url('/assets/fx/leap.png');
+  background-size: calc(var(--cols) * 100%) calc(var(--rows) * 100%);
+  background-position: 0% calc(var(--row) * 100% / (var(--rows) - 1));
+  animation: square-fx-leap 0.4s steps(13) forwards;
+}
+
+@keyframes square-fx-leap {
+  to {
+    background-position-x: calc(var(--frames) / (var(--cols) - 1) * 100%);
+    background-position-y: calc(var(--row) * 100% / (var(--rows) - 1));
+  }
+}
+
+/* Part 3/136.png: 12×64 by 9×64. Row 2 (index 1) is purple. Play 12 drawn frames.
+   The slash runs across the frame; its left and right ends sit on the two pieces. */
+.board-fx-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.board-fx-swap {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: var(--span);
+  height: var(--span);
+  transform: translate(-50%, -50%) rotate(var(--angle));
+  pointer-events: none;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  --cols: 12;
+  --rows: 9;
+  --frames: 12;
+  --row: 1;
+  background-image: url('/assets/fx/swap.png');
+  background-size: calc(var(--cols) * 100%) calc(var(--rows) * 100%);
+  background-position: 0% calc(var(--row) * 100% / (var(--rows) - 1));
+  animation: square-fx-swap 0.4s steps(12) forwards;
+}
+
+@keyframes square-fx-swap {
+  to {
+    background-position-x: calc(var(--frames) / (var(--cols) - 1) * 100%);
+    background-position-y: calc(var(--row) * 100% / (var(--rows) - 1));
+  }
+}
+
 .promo-overlay {
   position: absolute;
   inset: 0;
