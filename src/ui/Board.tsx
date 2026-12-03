@@ -33,6 +33,10 @@ interface Flight {
 
 let flightSeq = 0
 
+function isTallPiece(piece: Piece): boolean {
+  return piece[1] === 'k' || piece[1] === 'q'
+}
+
 function boardsEqual(a: readonly (Piece | null)[], b: readonly (Piece | null)[]) {
   if (a === b) return true
   for (let i = 0; i < 64; i++) {
@@ -256,7 +260,7 @@ export function Board({
           ))}
         {piece && !flyingTo.has(sq) && (
           <img
-            className="board-piece"
+            className={isTallPiece(piece) ? 'board-piece is-tall' : 'board-piece'}
             src={pieceSrc(piece)}
             alt={piece}
             draggable={false}
@@ -304,7 +308,12 @@ export function Board({
                   setFlights((list) => list.filter((item) => item.id !== flight.id))
                 }}
               >
-                <img src={pieceSrc(flight.piece)} alt="" draggable={false} />
+                <img
+                  className={isTallPiece(flight.piece) ? 'is-tall' : undefined}
+                  src={pieceSrc(flight.piece)}
+                  alt=""
+                  draggable={false}
+                />
               </span>
             )
           })}

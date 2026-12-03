@@ -29,8 +29,8 @@
   padding: 0;
   margin: 0;
   background: transparent;
-  display: grid;
-  place-items: center;
+  width: 100%;
+  height: 100%;
   cursor: pointer;
   min-width: 0;
   min-height: 0;
@@ -47,8 +47,12 @@
 }
 
 .board-square.is-target .move-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   width: 28%;
   height: 28%;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
   background: var(--move-dot);
   box-shadow: 0 0 8px rgba(240, 193, 74, 0.5);
@@ -89,7 +93,7 @@
   border-radius: 4px;
 }
 
-.overlay-shield {
+.overlay-mark.overlay-shield {
   inset: auto 6% 6% auto;
   width: 28%;
   height: 28%;
@@ -111,7 +115,7 @@
     linear-gradient(rgba(232, 93, 117, 0.9), rgba(232, 93, 117, 0.9)) center / 3px 70% no-repeat;
 }
 
-.overlay-clone {
+.overlay-mark.overlay-clone {
   inset: auto auto 8% 8%;
   width: 22%;
   height: 22%;
@@ -164,13 +168,22 @@
 }
 
 .board-piece {
-  position: relative;
+  position: absolute;
+  left: 7%;
+  top: 7%;
   z-index: 2;
   width: 86%;
   height: 86%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
   pointer-events: none;
   filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, 0.35));
+}
+
+.board-piece.is-tall,
+.piece-flight img.is-tall {
+  transform: translateY(-8%);
 }
 
 .piece-flight-layer {
